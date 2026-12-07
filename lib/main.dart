@@ -19,6 +19,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'screens/advocate_calendar_page.dart';
 import 'screens/case_progress_stepper_page.dart';
+import 'screens/case_folder/case_folder_page.dart';
 import 'screens/bosh_sahifa_page.dart';
 import 'services/consultation_service.dart';
 import 'services/contract_link_service.dart';
@@ -18414,6 +18415,32 @@ class _LinkedContractCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () => CaseFolderPage.openFromLink(
+                context,
+                linkId: link.id,
+                advocateId: link.advocateId,
+                clientId: link.clientId,
+                clientName: link.clientName,
+              ),
+              icon: const Icon(CupertinoIcons.folder_fill, size: 16),
+              label: const Text(
+                'Ish jildi (9 modul)',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: YanColors.primaryNavy,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
           Row(
             children: <Widget>[
               Expanded(

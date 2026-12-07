@@ -1,0 +1,1181 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import '../../models/crm_models.dart';
+import '../../services/crm_repository.dart';
+import '../../shared/user_profile.dart';
+import '../case_progress_stepper_page.dart';
+import 'case_folder_editors.dart';
+
+// ============================================================================
+// YAN360 Legal CRM — Unified Role-Adaptive Case Folder ("Ish Jildi")
+// Place at: lib/screens/case_folder/case_folder_page.dart
+// ============================================================================
+
+class CaseFolderPage extends StatefulWidget {
+  const CaseFolderPage({
+    super.key,
+    required this.contractId,
+    this.initialTitle = 'Ish jildi',
+  });
+
+  final String contractId;
+  final String initialTitle;
+
+  /// One-line launcher from `_LinkedContractCard`, `_AdvokatContractsRoleView`,
+  /// or `_ClientsDirectoryRoleView`.
+  static Future<void> openFromLink(
+    BuildContext context, {
+    required String linkId,
+    required String advocateId,
+    required String clientId,
+    required String clientName,
+  }) async {
+    final res = await CrmRepository.instance.ensureContractForLink(
+      linkId: linkId,
+      advocateId: advocateId,
+      clientId: clientId,
+      clientName: clientName,
+    );
+    if (!context.mounted) return;
+    final contract = res.contract;
+    if (contract == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.error ?? "Advokat hali ish jildini ochmagan."),
+        ),
+      );
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CaseFolderPage(
+          contractId: contract.id,
+          initialTitle:
+              contract.clientName.isNotEmpty ? contract.clientName : clientName,
+        ),
+      ),
+    );
+  }
+
+  @override
+  State<CaseFolderPage> createState() => _CaseFolderPageState();
+}
+
+class _CaseFolderPageState extends State<CaseFolderPage> {
+  CrmDocCategory _docFilter = CrmDocCategory.prepared;
+  bool _showExpenseTab = false;
+
+  CrmPermissions get _perms => CrmRepository.instance.currentPermissions;
+
+  @override
+  void initState() {
+    super.initState();
+    CrmRepository.instance.loadContractBundle(widget.contractId);
+    CrmRepository.instance.subscribeContract(widget.contractId);
+  }
+
+  @override
+  void dispose() {
+    CrmRepository.instance.unsubscribeContract(widget.contractId);
+    super.dispose();
+  }
+
+  void _showSnack(String? msg) {
+    if (msg == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _openPartiesSheet(CrmBundle bundle) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Container(
+        height: MediaQuery.of(context).size.height * 0.78,
+        decoration: const BoxDecoration(
+          color: YanColors.background,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+        child: Column(
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    _perms.canManageAllParties
+                        ? 'Rekvizitlar (Barcha ishtirokchilar)'
+                        : 'Mening rekvizitlarim',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: YanColors.primaryNavy,
+                    ),
+                  ),
+                ),
+                if (_perms.canManageAllParties ||
+                    (_perms.canEditOwnParty && bundle.parties.isEmpty))
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      showPartyEditorSheet(
+                        context,
+                        contractId: bundle.contract.id,
+                        isClientSelfEdit: !_perms.canManageAllParties,
+                      );
+                    },
+                    icon: const Icon(CupertinoIcons.add, size: 18),
+                    label: const Text("Qo'shish"),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: bundle.parties.isEmpty
+                  ? const Center(
+                      child: Text(
+                        "Rekvizitlar hali kiritilmagan.",
+                        style: TextStyle(color: YanColors.mutedText),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: bundle.parties.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (_, i) {
+                        final p = bundle.parties[i];
+                        return _CardBox(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: Text(
+                                      p.subjectName.isNotEmpty
+                                          ? p.subjectName
+                                          : 'Ishtirokchi',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: YanColors.primaryNavy,
+                                      ),
+                                    ),
+                                  ),
+                                  _StatusPill(
+                                    label: p.partyStatus,
+                                    color: YanColors.primaryBlue,
+                                  ),
+                                  if (_perms.canManageAllParties ||
+                                      _perms.canEditOwnParty)
+                                    IconButton(
+                                      icon: const Icon(
+                                        CupertinoIcons.pencil,
+                                        size: 18,
+                                        color: YanColors.primaryBlue,
+                                      ),
+                                      onPressed: () {
+                                        Navigator.of(context).pop();
+                                        showPartyEditorSheet(
+                                          context,
+                                          contractId: bundle.contract.id,
+                                          isClientSelfEdit:
+                                              !_perms.canManageAllParties,
+                                          existing: p,
+                                        );
+                                      },
+                                    ),
+                                  if (_perms.isAdvocateOrAdmin)
+                                    IconButton(
+                                      icon: const Icon(
+                                        CupertinoIcons.trash,
+                                        size: 18,
+                                        color: YanColors.destructiveRed,
+                                      ),
+                                      onPressed: () async {
+                                        Navigator.of(context).pop();
+                                        _showSnack(
+                                          await CrmRepository.instance
+                                              .deleteParty(
+                                            bundle.contract.id,
+                                            p.id,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                ],
+                              ),
+                              if (p.passportOrStir.isNotEmpty)
+                                _KvRow('Pasport / STIR', p.passportOrStir),
+                              if (p.pinfl.isNotEmpty)
+                                _KvRow('JSHSHIR', p.pinfl),
+                              if (p.phone.isNotEmpty)
+                                _KvRow('Telefon', p.phone),
+                              if (p.address.isNotEmpty)
+                                _KvRow('Manzil', p.address),
+                              if (p.bankDetails.isNotEmpty)
+                                _KvRow('Bank', p.bankDetails),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tabCount = _perms.canViewFinance ? 5 : 4;
+
+    return ValueListenableBuilder<CrmBundle?>(
+      valueListenable: CrmRepository.instance.bundleNotifier(widget.contractId),
+      builder: (context, bundle, _) {
+        final title = bundle?.contract.clientName.isNotEmpty == true
+            ? bundle!.contract.clientName
+            : widget.initialTitle;
+        final code = bundle?.contract.caseCode ?? '';
+
+        return DefaultTabController(
+          length: tabCount,
+          child: Scaffold(
+            backgroundColor: YanColors.background,
+            appBar: AppBar(
+              backgroundColor: YanColors.white,
+              foregroundColor: YanColors.primaryNavy,
+              elevation: 0.5,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: YanColors.primaryNavy,
+                    ),
+                  ),
+                  if (code.isNotEmpty)
+                    Text(
+                      code,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: YanColors.mutedText,
+                      ),
+                    ),
+                ],
+              ),
+              actions: <Widget>[
+                if (bundle != null)
+                  IconButton(
+                    tooltip: 'Rekvizitlar',
+                    icon: const Icon(CupertinoIcons.person_crop_rectangle),
+                    onPressed: () => _openPartiesSheet(bundle),
+                  ),
+                IconButton(
+                  tooltip: 'Yangilash',
+                  icon: const Icon(CupertinoIcons.refresh),
+                  onPressed: () => CrmRepository.instance
+                      .loadContractBundle(widget.contractId),
+                ),
+              ],
+              bottom: TabBar(
+                isScrollable: true,
+                labelColor: YanColors.primaryBlue,
+                unselectedLabelColor: YanColors.mutedText,
+                indicatorColor: YanColors.primaryBlue,
+                tabs: <Widget>[
+                  const Tab(text: 'Umumiy'),
+                  const Tab(text: 'Ishlarim'),
+                  const Tab(text: 'Sud kunlari'),
+                  const Tab(text: 'Hujjatlar'),
+                  if (_perms.canViewFinance) const Tab(text: 'Moliya'),
+                ],
+              ),
+            ),
+            body: bundle == null
+                ? const Center(child: CircularProgressIndicator())
+                : TabBarView(
+                    children: <Widget>[
+                      _buildOverviewTab(bundle),
+                      _buildCasesTab(bundle),
+                      _buildHearingsTab(bundle),
+                      _buildDocumentsTab(bundle),
+                      if (_perms.canViewFinance) _buildFinanceTab(bundle),
+                    ],
+                  ),
+          ),
+        );
+      },
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // TAB 1: UMUMIY (MODULE 1)
+  // --------------------------------------------------------------------------
+  Widget _buildOverviewTab(CrmBundle bundle) {
+    final c = bundle.contract;
+    return RefreshIndicator(
+      onRefresh: () => CrmRepository.instance.loadContractBundle(c.id),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          _CardBox(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        c.contractNumber.isNotEmpty
+                            ? 'Shartnoma № ${c.contractNumber}'
+                            : 'Shartnoma pasporti',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: YanColors.primaryNavy,
+                        ),
+                      ),
+                    ),
+                    _StatusPill(label: c.status, color: YanColors.primaryBlue),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _KvRow('Ish kodi', c.caseCode.isEmpty ? '—' : c.caseCode),
+                _KvRow('Ishonch bildiruvchi', c.clientName),
+                _KvRow('Tuzilgan sana', formatCrmDate(c.contractDate)),
+                _KvRow('Boshlangan vaqti', formatCrmDate(c.startDate)),
+                _KvRow('Yakunlash muddati', formatCrmDate(c.deadlineDate)),
+                if (c.linkedCaseNumbers.isNotEmpty)
+                  _KvRow('Sud ishi №', c.linkedCaseNumbers),
+                if (c.orderNumber.isNotEmpty)
+                  _KvRow(
+                    'Order',
+                    '№ ${c.orderNumber} (${formatCrmDate(c.orderDate)})',
+                  ),
+                if (c.disputeSummary.isNotEmpty) ...<Widget>[
+                  const Divider(height: 20, color: YanColors.divider),
+                  const Text(
+                    'Nizo haqida',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: YanColors.subtleText,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    c.disputeSummary,
+                    style: const TextStyle(color: YanColors.primaryNavy),
+                  ),
+                ],
+                if (c.orderFilePath.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () async => _showSnack(
+                      await CrmRepository.instance.openFile(
+                        storagePath: c.orderFilePath,
+                        fileName: c.orderFileName,
+                      ),
+                    ),
+                    icon: const Icon(CupertinoIcons.doc_checkmark),
+                    label: Text(
+                      c.orderFileName.isNotEmpty
+                          ? 'Orderni ochish (${c.orderFileName})'
+                          : 'Order PDF ni ochish',
+                    ),
+                  ),
+                ],
+                if (_perms.canEditContract) ...<Widget>[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: YanColors.primaryBlue,
+                        foregroundColor: YanColors.white,
+                      ),
+                      onPressed: () => showContractEditorSheet(context, c),
+                      icon: const Icon(CupertinoIcons.pencil, size: 16),
+                      label: const Text('Shartnomani tahrirlash'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (_perms.canViewFinance) ...<Widget>[
+            const SizedBox(height: 12),
+            _buildBalanceCard(c),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBalanceCard(CrmContract c) {
+    return _CardBox(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text(
+            "Moliyaviy holat",
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: YanColors.primaryNavy,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _KvRow('Shartnoma summasi', formatMoney(c.contractAmount, c.currency)),
+          _KvRow("Jami to'langan", formatMoney(c.totalPaid, c.currency),
+              valueColor: YanColors.successGreen),
+          _KvRow(
+            'Qoldiq qarzdorlik',
+            formatMoney(c.remainingDebt, c.currency),
+            valueColor: c.remainingDebt > 0
+                ? YanColors.destructiveRed
+                : YanColors.successGreen,
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: c.paymentProgress,
+              minHeight: 8,
+              backgroundColor: YanColors.lightBlue,
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                YanColors.successGreen,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // TAB 2: ISHLARIM (MODULE 2 — 1-ish, 2-ish...)
+  // --------------------------------------------------------------------------
+  Widget _buildCasesTab(CrmBundle bundle) {
+    final c = bundle.contract;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        if (_perms.canCreateOrEditCase)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: YanColors.primaryBlue,
+                foregroundColor: YanColors.white,
+              ),
+              onPressed: () => showCaseEditorSheet(
+                context,
+                contractId: c.id,
+                nextCaseIndex: bundle.cases.length + 1,
+              ),
+              icon: const Icon(CupertinoIcons.add),
+              label: const Text("Yangi ish qo'shish (1-ish, 2-ish...)"),
+            ),
+          ),
+        if (bundle.cases.isEmpty)
+          const _EmptyState(
+            icon: CupertinoIcons.briefcase,
+            text: "Hozircha sud yoki tergov ishlari kiritilmagan.",
+          ),
+        for (final item in bundle.cases) ...<Widget>[
+          _CardBox(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    _StatusPill(
+                      label: item.displayLabel,
+                      color: YanColors.primaryNavy,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        item.caseNumber.isNotEmpty
+                            ? '№ ${item.caseNumber}'
+                            : item.caseType,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: YanColors.primaryNavy,
+                        ),
+                      ),
+                    ),
+                    _StatusPill(
+                      label: item.stageStatus,
+                      color: YanColors.primaryBlue,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _KvRow('Ish turi', item.caseType),
+                if (item.courtName.isNotEmpty)
+                  _KvRow('Sud / Organ', item.courtName),
+                if (item.judgeName.isNotEmpty) _KvRow('Sudya', item.judgeName),
+                if (item.opponentName.isNotEmpty)
+                  _KvRow('Qarshi taraf', item.opponentName),
+                if (item.prosecutorName.isNotEmpty)
+                  _KvRow('Prokuror', item.prosecutorName),
+                if (item.assigneeName.isNotEmpty)
+                  _KvRow('Ijrochi', item.assigneeName),
+                if (item.caseSummary.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    item.caseSummary,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: YanColors.mutedText,
+                    ),
+                  ),
+                ],
+                // Staff-only internal block (never populated or shown for clients)
+                if (_perms.canViewInternalCaseFields &&
+                    (item.courtSecretaryName.isNotEmpty ||
+                        item.courtSecretaryPhone.isNotEmpty ||
+                        item.nextActionInternal.isNotEmpty)) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8E6),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFFD580)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Text(
+                          "Ichki ma'lumot (mijozga ko'rinmaydi)",
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                        if (item.courtSecretaryName.isNotEmpty ||
+                            item.courtSecretaryPhone.isNotEmpty)
+                          _KvRow(
+                            'Sud kotibi',
+                            '${item.courtSecretaryName} ${item.courtSecretaryPhone}'
+                                .trim(),
+                          ),
+                        if (item.nextActionInternal.isNotEmpty)
+                          _KvRow('Keyingi harakat', item.nextActionInternal),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => CaseProgressStepperPage(
+                                advocateId: c.advocateId ?? '',
+                                clientId: c.clientId ?? '',
+                                peerName: c.clientName,
+                                caseTitle:
+                                    '${item.displayLabel} ${item.caseNumber}'.trim(),
+                                isAdvocate: _perms.isStaff,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(CupertinoIcons.list_bullet_below_rectangle,
+                            size: 16),
+                        label: const Text('Bosqichlar'),
+                      ),
+                    ),
+                    if (_perms.canCreateOrEditCase)
+                      IconButton(
+                        icon: const Icon(CupertinoIcons.pencil,
+                            color: YanColors.primaryBlue),
+                        onPressed: () => showCaseEditorSheet(
+                          context,
+                          contractId: c.id,
+                          nextCaseIndex: item.caseIndex,
+                          existing: item,
+                        ),
+                      ),
+                    if (_perms.canDeleteCase)
+                      IconButton(
+                        icon: const Icon(CupertinoIcons.trash,
+                            color: YanColors.destructiveRed),
+                        onPressed: () async => _showSnack(
+                          await CrmRepository.instance.deleteCase(c.id, item.id),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // TAB 3: SUD KUNLARI (MODULE 3)
+  // --------------------------------------------------------------------------
+  Widget _buildHearingsTab(CrmBundle bundle) {
+    final c = bundle.contract;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        if (_perms.canManageHearings)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: YanColors.primaryBlue,
+                foregroundColor: YanColors.white,
+              ),
+              onPressed: () => showHearingEditorSheet(
+                context,
+                contractId: c.id,
+                cases: bundle.cases,
+              ),
+              icon: const Icon(CupertinoIcons.calendar_badge_plus),
+              label: const Text("Sud / tergov sanasini qo'shish"),
+            ),
+          ),
+        if (bundle.hearings.isEmpty)
+          const _EmptyState(
+            icon: CupertinoIcons.calendar,
+            text: "Rejalashtirilgan sud yoki tergov majlislari yo'q.",
+          ),
+        for (final h in bundle.hearings) ...<Widget>[
+          _CardBox(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    const Icon(CupertinoIcons.clock_fill,
+                        size: 16, color: YanColors.primaryBlue),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        formatCrmDateTime(h.hearingDatetime),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: YanColors.primaryNavy,
+                        ),
+                      ),
+                    ),
+                    _StatusPill(
+                      label: h.status,
+                      color: h.status == 'Rejalashtirilgan'
+                          ? YanColors.primaryBlue
+                          : (h.status == "Bo'lib o'tdi"
+                              ? YanColors.successGreen
+                              : Colors.orange),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _KvRow('Tadbir turi', h.eventType),
+                if (h.locationOrLink.isNotEmpty)
+                  _KvRow('Manzil / Zal', h.locationOrLink),
+                if (h.participantName.isNotEmpty)
+                  _KvRow("Mas'ul", h.participantName),
+                if (h.resultSummary.isNotEmpty)
+                  _KvRow('Natija', h.resultSummary),
+                if (h.nextHearingDatetime != null)
+                  _KvRow(
+                    'Keyingi majlis',
+                    formatCrmDateTime(h.nextHearingDatetime),
+                  ),
+                if (_perms.canManageHearings)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: <Widget>[
+                      IconButton(
+                        icon: const Icon(CupertinoIcons.pencil,
+                            size: 18, color: YanColors.primaryBlue),
+                        onPressed: () => showHearingEditorSheet(
+                          context,
+                          contractId: c.id,
+                          cases: bundle.cases,
+                          existing: h,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(CupertinoIcons.trash,
+                            size: 18, color: YanColors.destructiveRed),
+                        onPressed: () async => _showSnack(
+                          await CrmRepository.instance
+                              .deleteHearing(c.id, h.id),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // TAB 4: HUJJATLAR (MODULES 4, 5, 7 + CLIENT MODULE 5 UPLOAD)
+  // --------------------------------------------------------------------------
+  Widget _buildDocumentsTab(CrmBundle bundle) {
+    final c = bundle.contract;
+    final filtered =
+        bundle.documents.where((d) => d.category == _docFilter).toList();
+    final canAddHere = _perms.canUploadStaffDocs ||
+        (_perms.canUploadClientOpis && _docFilter == CrmDocCategory.submitted);
+
+    return Column(
+      children: <Widget>[
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+          child: Row(
+            children: CrmDocCategory.values.map((cat) {
+              final selected = _docFilter == cat;
+              final count =
+                  bundle.documents.where((d) => d.category == cat).length;
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text('${cat.label} ($count)'),
+                  selected: selected,
+                  onSelected: (_) => setState(() => _docFilter = cat),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        if (canAddHere)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: YanColors.primaryBlue,
+                  foregroundColor: YanColors.white,
+                ),
+                onPressed: () => showDocumentEditorSheet(
+                  context,
+                  contractId: c.id,
+                  category: _docFilter,
+                  isClientUpload: _perms.isClient,
+                ),
+                icon: const Icon(CupertinoIcons.cloud_upload),
+                label: Text(
+                  _perms.isClient
+                      ? "Advokatga hujjat topshirish (+)"
+                      : "${_docFilter.label} qo'shish",
+                ),
+              ),
+            ),
+          ),
+        Expanded(
+          child: filtered.isEmpty
+              ? const _EmptyState(
+                  icon: CupertinoIcons.doc_text,
+                  text: "Ushbu bo'limda hali hujjatlar yo'q.",
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (_, i) => _buildDocCard(filtered[i]),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDocCard(CrmDocument d) {
+    final alert = d.deadlineAlertLevel;
+    final canClientEditOwn =
+        _perms.isClient && d.submittedByClient && !d.staffConfirmed;
+
+    Color? alertColor;
+    String? alertText;
+    if (_perms.isStaff) {
+      if (alert == CrmDeadlineAlertLevel.overdue) {
+        alertColor = YanColors.destructiveRed;
+        alertText = "Muddati o'tgan!";
+      } else if (alert == CrmDeadlineAlertLevel.red) {
+        alertColor = YanColors.destructiveRed;
+        alertText = 'Muddatga ${d.daysRemaining} kun qoldi';
+      } else if (alert == CrmDeadlineAlertLevel.yellow) {
+        alertColor = const Color(0xFFD97706);
+        alertText = 'Muddatga ${d.daysRemaining} kun qoldi';
+      }
+    }
+
+    return _CardBox(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  d.title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: YanColors.primaryNavy,
+                  ),
+                ),
+              ),
+              if (d.category == CrmDocCategory.submitted && !d.staffConfirmed)
+                const _StatusPill(
+                  label: 'Tasdiqlash kutilmoqda',
+                  color: Color(0xFFD97706),
+                ),
+              if (alertColor != null && alertText != null)
+                _StatusPill(label: alertText, color: alertColor),
+            ],
+          ),
+          if (d.summary.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 4),
+            Text(d.summary, style: const TextStyle(color: YanColors.mutedText)),
+          ],
+          const SizedBox(height: 6),
+          if (d.recipient.isNotEmpty) _KvRow('Kimga', d.recipient),
+          if (d.sender.isNotEmpty) _KvRow('Kimdan', d.sender),
+          if (d.docNumber.isNotEmpty) _KvRow('Hujjat №', d.docNumber),
+          if (d.deliveryMethod.isNotEmpty)
+            _KvRow('Yuborish usuli', d.deliveryMethod),
+          if (d.resultStatus.isNotEmpty) _KvRow('Natija', d.resultStatus),
+          if (d.copyType.isNotEmpty) _KvRow('Nusxa turi', d.copyType),
+          if (d.returnDate != null)
+            _KvRow('Qaytarilgan sana', formatCrmDate(d.returnDate)),
+          if (d.requiredAction.isNotEmpty)
+            _KvRow('Bajarish lozim', d.requiredAction),
+          if (d.incomingStatus.isNotEmpty) _KvRow('Holati', d.incomingStatus),
+          if (d.deadlineDate != null)
+            _KvRow('Muddat (Deadline)', formatCrmDate(d.deadlineDate)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: <Widget>[
+              if (d.hasAttachment) ...<Widget>[
+                OutlinedButton.icon(
+                  onPressed: () async => _showSnack(
+                    await CrmRepository.instance.openFile(
+                      storagePath: d.filePath,
+                      fileName: d.fileName,
+                    ),
+                  ),
+                  icon: const Icon(CupertinoIcons.eye, size: 16),
+                  label: const Text("Ko'rish"),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async => _showSnack(
+                    await CrmRepository.instance.shareFile(
+                      storagePath: d.filePath,
+                      fileName: d.fileName,
+                    ),
+                  ),
+                  icon: const Icon(CupertinoIcons.share, size: 16),
+                  label: const Text('Ulashish'),
+                ),
+              ],
+              if (_perms.isStaff && !d.staffConfirmed)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: YanColors.successGreen,
+                    foregroundColor: YanColors.white,
+                  ),
+                  onPressed: () async => _showSnack(
+                    await CrmRepository.instance
+                        .confirmClientDocument(d.contractId, d.id),
+                  ),
+                  icon: const Icon(CupertinoIcons.checkmark_alt, size: 16),
+                  label: const Text('Tasdiqlash'),
+                ),
+              if (_perms.canUploadStaffDocs || canClientEditOwn)
+                IconButton(
+                  icon: const Icon(CupertinoIcons.pencil,
+                      size: 18, color: YanColors.primaryBlue),
+                  onPressed: () => showDocumentEditorSheet(
+                    context,
+                    contractId: d.contractId,
+                    category: d.category,
+                    isClientUpload: _perms.isClient,
+                    existing: d,
+                  ),
+                ),
+              if (_perms.canDeleteStaffDocs || canClientEditOwn)
+                IconButton(
+                  icon: const Icon(CupertinoIcons.trash,
+                      size: 18, color: YanColors.destructiveRed),
+                  onPressed: () async => _showSnack(
+                    await CrmRepository.instance.deleteDocument(d),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // TAB 5: MOLIYA (MODULES 8 & 9 — HIDDEN FOR ASSISTANT)
+  // --------------------------------------------------------------------------
+  Widget _buildFinanceTab(CrmBundle bundle) {
+    final c = bundle.contract;
+    final items = bundle.transactions
+        .where((t) => _showExpenseTab ? t.isExpense : t.isIncome)
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        _buildBalanceCard(c),
+        const SizedBox(height: 12),
+        SegmentedButton<bool>(
+          segments: const <ButtonSegment<bool>>[
+            ButtonSegment<bool>(value: false, label: Text("Kirim (To'lovlar)")),
+            ButtonSegment<bool>(value: true, label: Text('Chiqim (Xarajatlar)')),
+          ],
+          selected: <bool>{_showExpenseTab},
+          onSelectionChanged: (s) => setState(() => _showExpenseTab = s.first),
+        ),
+        if (_perms.canManageFinance) ...<Widget>[
+          const SizedBox(height: 10),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: YanColors.primaryBlue,
+              foregroundColor: YanColors.white,
+            ),
+            onPressed: () => showTransactionEditorSheet(
+              context,
+              contractId: c.id,
+              txType: _showExpenseTab ? 'expense' : 'income',
+              defaultCurrency: c.currency,
+            ),
+            icon: const Icon(CupertinoIcons.add),
+            label: Text(
+              _showExpenseTab
+                  ? "Yangi xarajat qo'shish"
+                  : "Yangi to'lov qo'shish",
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        if (items.isEmpty)
+          _EmptyState(
+            icon: CupertinoIcons.money_dollar_circle,
+            text: _showExpenseTab
+                ? "Xarajatlar hali kiritilmagan."
+                : "To'lovlar hali kiritilmagan.",
+          ),
+        for (final tx in items) ...<Widget>[
+          _CardBox(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        formatMoney(tx.amount, tx.currency),
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: tx.isIncome
+                              ? YanColors.successGreen
+                              : YanColors.primaryNavy,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      formatCrmDate(tx.txDate),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: YanColors.mutedText,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (tx.expenseCategory.isNotEmpty)
+                  _KvRow('Xarajat turi', tx.expenseCategory),
+                if (tx.paymentMethod.isNotEmpty)
+                  _KvRow("To'lov usuli", tx.paymentMethod),
+                if (tx.isExpense)
+                  _KvRow(
+                    'Kimning hisobidan',
+                    tx.isPaidByClient ? 'Mijoz hisobidan' : 'Firma hisobidan',
+                  ),
+                if (tx.note.isNotEmpty) _KvRow('Izoh', tx.note),
+                Row(
+                  children: <Widget>[
+                    if (tx.hasReceipt)
+                      TextButton.icon(
+                        onPressed: () async => _showSnack(
+                          await CrmRepository.instance.openFile(
+                            storagePath: tx.receiptFilePath,
+                            fileName: tx.receiptFileName,
+                          ),
+                        ),
+                        icon: const Icon(CupertinoIcons.doc_text, size: 16),
+                        label: const Text('Chekni ochish'),
+                      ),
+                    const Spacer(),
+                    if (_perms.canManageFinance) ...<Widget>[
+                      IconButton(
+                        icon: const Icon(CupertinoIcons.pencil,
+                            size: 18, color: YanColors.primaryBlue),
+                        onPressed: () => showTransactionEditorSheet(
+                          context,
+                          contractId: c.id,
+                          txType: tx.txType,
+                          defaultCurrency: c.currency,
+                          existing: tx,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(CupertinoIcons.trash,
+                            size: 18, color: YanColors.destructiveRed),
+                        onPressed: () async => _showSnack(
+                          await CrmRepository.instance.deleteTransaction(tx),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+}
+
+// ----------------------------------------------------------------------------
+// SHARED UI ATOMS
+// ----------------------------------------------------------------------------
+class _CardBox extends StatelessWidget {
+  const _CardBox({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: YanColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: YanColors.border),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.label, required this.color});
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _KvRow extends StatelessWidget {
+  const _KvRow(this.label, this.value, {this.valueColor});
+  final String label;
+  final String value;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2.5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: 130,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12.5, color: YanColors.subtleText),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value.isEmpty ? '—' : value,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: valueColor ?? YanColors.primaryNavy,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(icon, size: 42, color: YanColors.subtleText),
+          const SizedBox(height: 10),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: YanColors.mutedText),
+          ),
+        ],
+      ),
+    );
+  }
+}

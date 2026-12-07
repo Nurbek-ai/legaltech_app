@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/crm_models.dart';
 import '../services/consultation_service.dart';
+import '../services/crm_repository.dart';
 import '../shared/user_profile.dart';
+import 'case_folder/case_folder_page.dart';
 
 /// Advocate Calendar Control Center ("Advokat Kalendari" — Apple-Clean White & Sky-Blue Design):
 /// - Manage upcoming 7 days (today + 6 days) across all 24 hours & 3x 19-min slots
@@ -39,9 +42,19 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
   static const Color _emeraldSoft = Color(0xFFECFDF5);
   static const Color _rose = Color(0xFFE11D48);
   static const Color _roseSoft = Color(0xFFFFF1F2);
+  static const Color _amber = Color(0xFFD97706);
+  static const Color _amberSoft = Color(0xFFFFFBEB);
 
-  late final List<DateTime> _sevenDays;
-  int _selectedDayIndex = 0;
+  static const List<String> _uzMonths = <String>[
+    'Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun',
+    'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr',
+  ];
+  static const List<String> _uzWeekdays = <String>[
+    'DU', 'SE', 'CH', 'PA', 'JU', 'SH', 'YA',
+  ];
+
+  late DateTime _selectedDate;
+  late DateTime _focusedMonth;
   int _selectedHour = DateTime.now().hour;
   bool _isBusyUpdating = false;
 
@@ -52,15 +65,61 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
         : widget.profile.clientId.trim();
   }
 
+  DateTime get _todayDate {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
   String get _selectedDateKey =>
-      ConsultationSlotMath.dateKeyOf(_sevenDays[_selectedDayIndex]);
+      ConsultationSlotMath.dateKeyOf(_selectedDate);
+
+  bool get _isSelectedToday =>
+      _selectedDate.year == _todayDate.year &&
+      _selectedDate.month == _todayDate.month &&
+      _selectedDate.day == _todayDate.day;
+
+  bool get _isWithinClientBookingWindow {
+    final diff = _selectedDate.difference(_todayDate).inDays;
+    return diff >= 0 && diff <= 6;
+  }
+
+  void _selectDate(DateTime dt) {
+    final clean = DateTime(dt.year, dt.month, dt.day);
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectedDate = clean;
+      _focusedMonth = DateTime(clean.year, clean.month, 1);
+    });
+  }
+
+  void _changeMonth(int delta) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _focusedMonth = DateTime(_focusedMonth.year, _focusedMonth.month + delta, 1);
+    });
+  }
+
+  Future<void> _pickAnyDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2024, 1, 1),
+      lastDate: DateTime(2035, 12, 31),
+    );
+    if (picked != null) {
+      _selectDate(picked);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _sevenDays = ConsultationSlotMath.upcomingSevenDays();
+    _selectedDate = _todayDate;
+    _focusedMonth = DateTime(_selectedDate.year, _selectedDate.month, 1);
     ConsultationRepository.instance.ensureInitialized();
     ConsultationRepository.instance.refreshAll();
+    CrmRepository.instance.fetchAllHearings();
+    CrmRepository.instance.fetchContracts();
   }
 
   Future<void> _toggleDayBlock(bool currentlyBlocked) async {
@@ -211,10 +270,13 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
           child: ValueListenableBuilder<List<AdvocateBlockedSlot>>(
             valueListenable: ConsultationRepository.instance.blockedSlots,
             builder: (context, _, __) {
-              return ValueListenableBuilder<List<ConsultationBooking>>(
-                valueListenable: ConsultationRepository.instance.consultations,
-                builder: (context, _, __) {
-                  final repo = ConsultationRepository.instance;
+              return ValueListenableBuilder<List<CrmHearing>>(
+                valueListenable: CrmRepository.instance.allUpcomingHearings,
+                builder: (context, allHearings, ___) {
+                  return ValueListenableBuilder<List<ConsultationBooking>>(
+                    valueListenable: ConsultationRepository.instance.consultations,
+                    builder: (context, _, __) {
+                      final repo = ConsultationRepository.instance;
                   final advId = _advocateId;
                   final dateKey = _selectedDateKey;
                   final isDayBlocked = repo.isDayBlocked(advId, dateKey);
@@ -244,7 +306,14 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
                         child: ListView(
                           padding: const EdgeInsets.fromLTRB(16, 6, 16, 30),
                           children: <Widget>[
-                            _buildDayStrip(repo, advId, myBookings),
+                            _buildFullMonthCalendar(
+                              repo,
+                              advId,
+                              myBookings,
+                              allHearings,
+                            ),
+                            const SizedBox(height: 14),
+                            _buildCourtHearingsCard(dateKey, allHearings),
                             const SizedBox(height: 14),
 
                             // Full-Day Block / Restore Control Card
@@ -294,7 +363,7 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
                                         Text(
                                           ConsultationSlotMath
                                               .formatFriendlyDate(
-                                                _sevenDays[_selectedDayIndex],
+                                                _selectedDate,
                                               ),
                                           style: const TextStyle(
                                             fontSize: 15,
@@ -306,7 +375,9 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
                                         Text(
                                           isDayBlocked
                                               ? 'Bu kun to‘liq yopilgan (band)'
-                                              : 'Kun ochiq • ${dayBookings.length} ta band konsultatsiya',
+                                              : _isWithinClientBookingWindow
+                                              ? 'Ochiq (7 kunlik mijoz oynasi) • ${dayBookings.length} ta uchrashuv'
+                                              : 'Oldindan boshqarish • ${dayBookings.length} ta uchrashuv',
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600,
@@ -416,6 +487,15 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
                                       final hasBookings = dayBookings.any(
                                         (b) => b.hourValue == hour,
                                       );
+                                      final hasHearing = allHearings.any(
+                                        (h) =>
+                                            ConsultationSlotMath.dateKeyOf(
+                                                  h.hearingDatetime,
+                                                ) ==
+                                                dateKey &&
+                                            h.hearingDatetime.hour == hour &&
+                                            h.status != 'Bekor qilindi',
+                                      );
                                       final selected = _selectedHour == hour;
 
                                       return GestureDetector(
@@ -440,6 +520,8 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
                                                 ? null
                                                 : hBlocked
                                                 ? _roseSoft
+                                                : hasHearing
+                                                ? _amberSoft
                                                 : hasBookings
                                                 ? _emeraldSoft
                                                 : _softIce,
@@ -452,6 +534,10 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
                                                   : hBlocked
                                                   ? _rose.withValues(
                                                       alpha: 0.35,
+                                                    )
+                                                  : hasHearing
+                                                  ? _amber.withValues(
+                                                      alpha: 0.55,
                                                     )
                                                   : hasBookings
                                                   ? _emerald.withValues(
@@ -839,6 +925,8 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
                     ],
                   );
                 },
+                  );
+                },
               );
             },
           ),
@@ -932,116 +1020,543 @@ class _AdvocateCalendarPageState extends State<AdvocateCalendarPage> {
     );
   }
 
-  Widget _buildDayStrip(
+  Widget _buildFullMonthCalendar(
     ConsultationRepository repo,
     String advId,
     List<ConsultationBooking> myBookings,
+    List<CrmHearing> allHearings,
   ) {
-    return SizedBox(
-      height: 84,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: _sevenDays.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, idx) {
-          final d = _sevenDays[idx];
-          final dKey = ConsultationSlotMath.dateKeyOf(d);
-          final blocked = repo.isDayBlocked(advId, dKey);
-          final bookedCount = myBookings
-              .where((b) => b.dateKey == dKey && b.isActiveStatus)
-              .length;
-          final selected = idx == _selectedDayIndex;
+    final year = _focusedMonth.year;
+    final month = _focusedMonth.month;
+    final firstOfMonth = DateTime(year, month, 1);
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+    final leadingEmpty = firstOfMonth.weekday - 1; // Monday = 1 -> 0 leading
+    final totalCells = ((leadingEmpty + daysInMonth + 6) ~/ 7) * 7;
 
-          return GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() => _selectedDayIndex = idx);
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              width: 62,
-              decoration: BoxDecoration(
-                gradient: selected
-                    ? const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: <Color>[_brandBlue, _skyBlue],
-                      )
-                    : null,
-                color: selected
-                    ? null
-                    : blocked
-                    ? _roseSoft
-                    : _cardWhite,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: selected
-                      ? _brandBlue
-                      : blocked
-                      ? _rose.withValues(alpha: 0.38)
-                      : _borderBlue,
-                  width: selected ? 1.5 : 1,
-                ),
-                boxShadow: <BoxShadow>[
-                  BoxShadow(
-                    color: _brandBlue.withValues(alpha: selected ? 0.28 : 0.05),
-                    blurRadius: selected ? 12 : 8,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+    // Pre-index events by dateKey for fast O(1) cell rendering
+    final hearingCountByDay = <String, int>{};
+    for (final h in allHearings) {
+      if (h.status == 'Bekor qilindi') continue;
+      final k = ConsultationSlotMath.dateKeyOf(h.hearingDatetime);
+      hearingCountByDay[k] = (hearingCountByDay[k] ?? 0) + 1;
+    }
+    final bookingCountByDay = <String, int>{};
+    for (final b in myBookings) {
+      if (!b.isActiveStatus) continue;
+      bookingCountByDay[b.dateKey] = (bookingCountByDay[b.dateKey] ?? 0) + 1;
+    }
+
+    final monthLabel = '${_uzMonths[month - 1]} $year';
+    final isCurrentMonth =
+        year == _todayDate.year && month == _todayDate.month;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: _appleCardDecoration(radius: 26),
+      child: Column(
+        children: <Widget>[
+          // Month Navigation Header
+          Row(
+            children: <Widget>[
+              _calendarIconBtn(
+                icon: CupertinoIcons.chevron_left,
+                onTap: () => _changeMonth(-1),
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  Text(
-                    idx == 0 ? 'BUGUN' : ConsultationSlotMath.shortWeekday(d),
+              const SizedBox(width: 8),
+              Expanded(
+                child: GestureDetector(
+                  onTap: _pickAnyDate,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Text(
+                        monthLabel,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: _inkNavy,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        CupertinoIcons.chevron_down,
+                        size: 14,
+                        color: _brandBlue,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (!_isSelectedToday || !isCurrentMonth) ...<Widget>[
+                GestureDetector(
+                  onTap: () => _selectDate(_todayDate),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _softIce,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: _borderBlue),
+                    ),
+                    child: const Text(
+                      'Bugun',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: _brandBlue,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              _calendarIconBtn(
+                icon: CupertinoIcons.chevron_right,
+                onTap: () => _changeMonth(1),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Weekday Headers (DU..YA)
+          Row(
+            children: _uzWeekdays.asMap().entries.map((entry) {
+              final isWeekend = entry.key >= 5;
+              return Expanded(
+                child: Center(
+                  child: Text(
+                    entry.value,
                     style: TextStyle(
-                      fontSize: 9.8,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w800,
-                      color: selected
-                          ? Colors.white.withValues(alpha: 0.9)
-                          : blocked
-                          ? _rose
+                      color: isWeekend
+                          ? _rose.withValues(alpha: 0.75)
                           : _mutedSlate,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${d.day}',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      color: selected
-                          ? Colors.white
-                          : blocked
-                          ? _rose
-                          : _inkNavy,
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 8),
+
+          // Month Days Grid
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: totalCells,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 4,
+              childAspectRatio: 0.92,
+            ),
+            itemBuilder: (context, index) {
+              final dayNum = index - leadingEmpty + 1;
+              if (dayNum < 1 || dayNum > daysInMonth) {
+                return const SizedBox.shrink();
+              }
+
+              final d = DateTime(year, month, dayNum);
+              final dKey = ConsultationSlotMath.dateKeyOf(d);
+              final isSelected = d.year == _selectedDate.year &&
+                  d.month == _selectedDate.month &&
+                  d.day == _selectedDate.day;
+              final isToday = d.year == _todayDate.year &&
+                  d.month == _todayDate.month &&
+                  d.day == _todayDate.day;
+              final isPast = d.isBefore(_todayDate);
+              final isBlocked = repo.isDayBlocked(advId, dKey);
+              final hearings = hearingCountByDay[dKey] ?? 0;
+              final bookings = bookingCountByDay[dKey] ?? 0;
+
+              return GestureDetector(
+                onTap: () => _selectDate(d),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  decoration: BoxDecoration(
+                    gradient: isSelected
+                        ? const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: <Color>[_brandBlue, _skyBlue],
+                          )
+                        : null,
+                    color: isSelected
+                        ? null
+                        : isBlocked
+                        ? _roseSoft
+                        : isToday
+                        ? _softIce
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(
+                      color: isSelected
+                          ? _brandBlue
+                          : isToday
+                          ? _brandBlue.withValues(alpha: 0.65)
+                          : isBlocked
+                          ? _rose.withValues(alpha: 0.35)
+                          : hearings > 0
+                          ? _amber.withValues(alpha: 0.45)
+                          : Colors.transparent,
+                      width: isSelected || isToday ? 1.4 : 1,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    blocked
-                        ? 'Yopiq'
-                        : bookedCount > 0
-                        ? '$bookedCount uchr.'
-                        : 'Ochiq',
-                    style: TextStyle(
-                      fontSize: 9.2,
-                      fontWeight: FontWeight.w700,
-                      color: selected
-                          ? Colors.white.withValues(alpha: 0.9)
-                          : blocked
-                          ? _rose
-                          : bookedCount > 0
-                          ? _emerald
-                          : _mutedSlate,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Text(
+                        '$dayNum',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: isSelected || isToday || hearings > 0
+                              ? FontWeight.w900
+                              : FontWeight.w700,
+                          color: isSelected
+                              ? Colors.white
+                              : isBlocked
+                              ? _rose
+                              : isPast
+                              ? _mutedSlate.withValues(alpha: 0.55)
+                              : _inkNavy,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          if (hearings > 0)
+                            _eventDot(
+                              isSelected ? Colors.white : _amber,
+                            ),
+                          if (bookings > 0)
+                            _eventDot(
+                              isSelected ? Colors.white : _emerald,
+                            ),
+                          if (isBlocked)
+                            _eventDot(
+                              isSelected ? Colors.white : _rose,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+
+          const SizedBox(height: 10),
+          // Clean Legend Bar
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: _softIce.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: <Widget>[
+                _legendItem(_amber, 'Sud majlisi'),
+                _legendItem(_emerald, 'Konsultatsiya'),
+                _legendItem(_rose, 'Yopiq kun'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _calendarIconBtn({
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: _softIce,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: _borderBlue),
+        ),
+        child: Icon(icon, size: 16, color: _inkNavy),
+      ),
+    );
+  }
+
+  Widget _eventDot(Color color) {
+    return Container(
+      width: 5.5,
+      height: 5.5,
+      margin: const EdgeInsets.symmetric(horizontal: 1.5),
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+
+  Widget _legendItem(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10.8,
+            fontWeight: FontWeight.w700,
+            color: _mutedSlate,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCourtHearingsCard(
+    String selectedDateKey,
+    List<CrmHearing> allHearings,
+  ) {
+    final contractsMap = <String, CrmContract>{
+      for (final c in CrmRepository.instance.contracts.value) c.id: c,
+    };
+
+    final dayHearings = allHearings
+        .where(
+          (h) =>
+              ConsultationSlotMath.dateKeyOf(h.hearingDatetime) ==
+                  selectedDateKey &&
+              h.status != 'Bekor qilindi',
+        )
+        .toList();
+
+    final now = DateTime.now();
+    final upcomingOtherDays = allHearings
+        .where(
+          (h) =>
+              h.hearingDatetime.isAfter(now) &&
+              ConsultationSlotMath.dateKeyOf(h.hearingDatetime) !=
+                  selectedDateKey &&
+              h.status == 'Rejalashtirilgan',
+        )
+        .take(5)
+        .toList();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _cardWhite,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: dayHearings.isNotEmpty
+              ? _amber.withValues(alpha: 0.45)
+              : _borderBlue,
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: _brandBlue.withValues(alpha: 0.06),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: _amberSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  CupertinoIcons.hammer_fill,
+                  color: _amber,
+                  size: 19,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Text(
+                      'Sud va tergov majlislari',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: _inkNavy,
+                      ),
+                    ),
+                    Text(
+                      dayHearings.isEmpty
+                          ? '${ConsultationSlotMath.formatFriendlyDate(_selectedDate)} — majlis yo‘q'
+                          : '${dayHearings.length} ta sud / tergov tadbiri',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: _mutedSlate,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (dayHearings.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _amberSoft,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    '${dayHearings.length} ta',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: _amber,
                     ),
                   ),
-                ],
+                ),
+            ],
+          ),
+          if (dayHearings.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 12),
+            for (final h in dayHearings)
+              _buildHearingTile(h, contractsMap[h.contractId]),
+          ],
+          if (upcomingOtherDays.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 10),
+            const Text(
+              'Boshqa kunlardagi kelgusi majlislar (sanaga o‘tish uchun bosing)',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: _mutedSlate,
+              ),
+            ),
+            const SizedBox(height: 6),
+            for (final h in upcomingOtherDays)
+              _buildHearingTile(
+                h,
+                contractsMap[h.contractId],
+                showDate: true,
+                jumpOnDateTap: true,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHearingTile(
+    CrmHearing h,
+    CrmContract? contract, {
+    bool showDate = false,
+    bool jumpOnDateTap = false,
+  }) {
+    final dt = h.hearingDatetime;
+    final timeStr =
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    final dateStr =
+        '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}';
+    final clientLabel = contract != null && contract.clientName.isNotEmpty
+        ? contract.clientName
+        : 'Ish jildi';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CaseFolderPage(
+                contractId: h.contractId,
+                initialTitle: clientLabel,
               ),
             ),
           );
         },
+        child: Container(
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            color: _amberSoft.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _amber.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            children: <Widget>[
+              GestureDetector(
+                onTap: jumpOnDateTap ? () => _selectDate(dt) : null,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _amber,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    showDate ? '$dateStr\n$timeStr' : timeStr,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '${h.eventType} • $clientLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: _inkNavy,
+                      ),
+                    ),
+                    if (h.locationOrLink.isNotEmpty)
+                      Text(
+                        h.locationOrLink,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: _mutedSlate,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Icon(
+                CupertinoIcons.chevron_right,
+                size: 16,
+                color: _amber,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

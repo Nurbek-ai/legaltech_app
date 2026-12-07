@@ -1,0 +1,2188 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YAN360 Legal CRM — Yuridik ishlar boshqaruv tizimi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --navy: #142D50;
+      --navy-deep: #0F2340;
+      --blue: #2563EB;
+      --green: #15803D;
+      --red: #DC2626;
+      --amber: #D97706;
+      --bg: #F1F5F9;
+      --surface: #FFFFFF;
+      --text: #0F172A;
+      --muted: #64748B;
+      --border: #E2E8F0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
+    }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      width: 100%; padding: 9px 12px; border-radius: 8px;
+      font-size: 13.5px; font-weight: 500; color: #CBD5E1;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .nav-item:hover { background: rgba(255,255,255,0.08); color: #FFFFFF; }
+    .nav-item.active { background: #2563EB; color: #FFFFFF; font-weight: 600; }
+
+    .mod-tab {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 10px 12px; font-size: 13px; font-weight: 500;
+      color: var(--muted); border-bottom: 2px solid transparent;
+      white-space: nowrap; transition: color 140ms, border-color 140ms;
+    }
+    .mod-tab:hover { color: var(--text); }
+    .mod-tab.active { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
+
+    .crm-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .btn-primary {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      background: var(--blue); color: #FFFFFF; border-radius: 8px;
+      padding: 7px 14px; font-size: 13px; font-weight: 600;
+      transition: background 140ms;
+    }
+    .btn-primary:hover { background: #1D4ED8; }
+    .btn-success {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      background: var(--green); color: #FFFFFF; border-radius: 8px;
+      padding: 7px 14px; font-size: 13px; font-weight: 600;
+      transition: background 140ms;
+    }
+    .btn-success:hover { background: #166534; }
+    .btn-secondary {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      background: #FFFFFF; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 500;
+      transition: background 140ms, border-color 140ms;
+    }
+    .btn-secondary:hover { background: #F8FAFC; border-color: #CBD5E1; }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 9px; border-radius: 9999px; font-size: 12px; font-weight: 600;
+    }
+    .pill-blue { background: #EFF6FF; color: #1D4ED8; border: 1px solid #DBEAFE; }
+    .pill-green { background: #F0FDF4; color: #15803D; border: 1px solid #DCFCE7; }
+    .pill-red { background: #FEF2F2; color: #DC2626; border: 1px solid #FEE2E2; }
+    .pill-amber { background: #FFFBEB; color: #D97706; border: 1px solid #FEF3C7; }
+    .pill-slate { background: #F1F5F9; color: #475569; border: 1px solid #E2E8F0; }
+
+    .crm-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+    .crm-table thead th {
+      background: #F8FAFC; color: var(--muted); font-size: 12px; font-weight: 600;
+      padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap;
+    }
+    .crm-table tbody td {
+      padding: 12px 14px; border-bottom: 1px solid #F1F5F9; vertical-align: middle;
+    }
+    .crm-table tbody tr:last-child td { border-bottom: none; }
+    .crm-table tbody tr:hover { background: #F8FAFC; }
+
+    .crm-input {
+      width: 100%; padding: 8px 11px; border: 1px solid var(--border); border-radius: 8px;
+      font-size: 13px; color: var(--text); background: #FFFFFF;
+      transition: border-color 140ms, box-shadow 140ms;
+    }
+    .crm-input:focus {
+      outline: none; border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 99px; }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- ===================== LOGIN VIEW ===================== -->
+  <div id="loginView" class="min-h-screen flex items-center justify-center p-4 bg-[#0F2340]">
+    <div class="w-full max-w-md bg-white rounded-xl border border-[#E2E8F0] shadow-xl p-8">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-lg bg-[#142D50] text-white flex items-center justify-center font-bold text-lg tracking-tight">Y</div>
+        <div>
+          <h1 class="text-lg font-semibold text-[#0F172A] leading-tight">YAN360 Legal CRM</h1>
+          <p class="text-xs text-[#64748B]">YANN Advokatlik Firmasi — Ichki boshqaruv portali</p>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-[#475569] mb-1.5">Telefon raqam (yoki Email)</label>
+          <input id="loginIdentifier" type="text" placeholder="+998 90 123 45 67" class="crm-input py-2.5" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#475569] mb-1.5">Parol</label>
+          <input id="loginPassword" type="password" placeholder="••••••••" class="crm-input py-2.5"
+            onkeydown="if(event.key==='Enter') handleLogin()" />
+        </div>
+        <div id="loginError" class="hidden text-xs text-[#DC2626] bg-[#FEF2F2] border border-[#FEE2E2] rounded-lg p-3"></div>
+        <button id="loginBtn" onclick="handleLogin()" class="btn-primary w-full py-2.5 text-sm">
+          Portalga kirish
+        </button>
+      </div>
+      <p class="mt-5 text-[11.5px] text-center text-[#64748B]">
+        Faqat litsenziyali advokatlar, ish yurituvchi kotiblar va buxgalterlar uchun.
+      </p>
+    </div>
+  </div>
+
+  <!-- ===================== MAIN APPLICATION SHELL ===================== -->
+  <div id="portalView" class="hidden min-h-screen flex">
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="mobileNavBackdrop" onclick="toggleMobileNav(false)" class="hidden fixed inset-0 bg-slate-900/50 z-30 lg:hidden"></div>
+
+    <!-- Far-Left Dark Navy Sidebar (#142D50) -->
+    <aside id="appSidebar"
+      class="fixed lg:static inset-y-0 left-0 z-40 w-60 bg-[#142D50] text-white flex flex-col shrink-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
+      <!-- Brand -->
+      <div class="px-4 py-4 border-b border-white/10 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center font-bold text-sm">Y</div>
+          <div>
+            <div class="text-sm font-semibold tracking-tight leading-tight">YAN360 Legal CRM</div>
+            <div class="text-[11px] text-slate-300/80">Yuridik ishlar boshqaruv tizimi</div>
+          </div>
+        </div>
+        <button onclick="toggleMobileNav(false)" class="lg:hidden text-slate-300 hover:text-white p-1">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Main Navigation -->
+      <nav id="sidebarNav" class="flex-1 p-3 space-y-1 overflow-y-auto">
+        <button onclick="switchSection('dashboard')" data-sec="dashboard" class="nav-item">
+          <i data-lucide="home" class="w-4 h-4"></i><span>Bosh sahifa</span>
+        </button>
+        <button onclick="switchSection('cases_hub')" data-sec="cases_hub" class="nav-item active">
+          <i data-lucide="folder-kanban" class="w-4 h-4"></i><span>Mijozlar va ishlar</span>
+        </button>
+        <button onclick="switchSection('calendar')" data-sec="calendar" class="nav-item">
+          <i data-lucide="calendar" class="w-4 h-4"></i><span>Kalendar</span>
+        </button>
+        <button onclick="switchSection('documents')" data-sec="documents" class="nav-item">
+          <i data-lucide="file-text" class="w-4 h-4"></i><span>Hujjatlar</span>
+        </button>
+        <button onclick="switchSection('finance')" data-sec="finance" class="nav-item" id="navFinanceBtn">
+          <i data-lucide="wallet" class="w-4 h-4"></i><span>Moliyaviy operatsiyalar</span>
+        </button>
+        <button onclick="switchSection('reports')" data-sec="reports" class="nav-item">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i><span>Hisobotlar</span>
+        </button>
+        <button onclick="switchSection('settings')" data-sec="settings" class="nav-item">
+          <i data-lucide="settings" class="w-4 h-4"></i><span>Sozlamalar</span>
+        </button>
+      </nav>
+
+      <!-- Footer Brand -->
+      <div class="p-3 border-t border-white/10">
+        <div class="px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 flex items-center gap-2.5">
+          <i data-lucide="scale" class="w-4 h-4 text-slate-300"></i>
+          <span class="text-xs font-semibold tracking-wide text-slate-200">YAN LEGAL FIRM</span>
+        </div>
+        <div class="text-[11px] text-slate-400 text-center mt-2">v2.0.0</div>
+      </div>
+    </aside>
+
+    <!-- Right Content Shell -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Compact Top Header -->
+      <header class="h-14 bg-white border-b border-[#E2E8F0] px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+          <button onclick="toggleMobileNav(true)" class="lg:hidden p-1.5 rounded-lg border border-[#E2E8F0] text-[#0F172A]">
+            <i data-lucide="menu" class="w-4 h-4"></i>
+          </button>
+          <div id="topBreadcrumb" class="flex items-center gap-2 text-xs sm:text-[13px] text-[#64748B] truncate">
+            <span>Mijozlar va ishlar</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2.5 shrink-0">
+          <button id="bellBtn" onclick="openAlertsModal()" title="Muddatlar va eslatmalar"
+            class="relative p-2 rounded-lg text-[#475569] hover:bg-[#F1F5F9] transition">
+            <i data-lucide="bell" class="w-4 h-4"></i>
+            <span id="bellDot" class="hidden absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#DC2626]"></span>
+          </button>
+
+          <button id="alertsBtn" onclick="openAlertsModal()"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] text-xs font-semibold hover:bg-[#FEF3C7] transition">
+            <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-[#D97706]"></i>
+            <span>Muddatlar:</span>
+            <span id="alertsCount">0</span>
+          </button>
+
+          <div class="h-6 w-px bg-[#E2E8F0] hidden sm:block"></div>
+
+          <div class="relative">
+            <button onclick="toggleAccountMenu()" class="flex items-center gap-2.5 px-2 py-1 rounded-lg hover:bg-[#F8FAFC] transition">
+              <div id="staffAvatar" class="w-8 h-8 rounded-full bg-[#DBEAFE] text-[#1D4ED8] font-semibold text-xs flex items-center justify-center">AX</div>
+              <div class="text-left hidden md:block">
+                <div id="staffName" class="text-xs font-semibold text-[#0F172A] leading-tight">—</div>
+                <div id="staffRoleBadge" class="text-[10.5px] font-medium uppercase text-[#64748B]">—</div>
+              </div>
+              <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-[#64748B] hidden md:block"></i>
+            </button>
+            <div id="accountDropdown" class="hidden absolute right-0 mt-1.5 w-48 bg-white border border-[#E2E8F0] rounded-lg shadow-lg py-1 z-30">
+              <button onclick="toggleAccountMenu(); switchSection('settings');" class="w-full text-left px-3.5 py-2 text-xs text-[#0F172A] hover:bg-[#F8FAFC] flex items-center gap-2">
+                <i data-lucide="user" class="w-3.5 h-3.5 text-[#64748B]"></i> Profil va sozlamalar
+              </button>
+              <div class="my-1 border-t border-[#F1F5F9]"></div>
+              <button onclick="handleLogout()" class="w-full text-left px-3.5 py-2 text-xs text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2 font-medium">
+                <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Tizimdan chiqish
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Body Area -->
+      <div class="flex-1 flex min-h-0 overflow-hidden">
+
+        <!-- SECTION 1: MIJOZLAR VA ISHLAR (Primary 2-Column Case Folder Workspace) -->
+        <div id="sectionCasesHub" class="flex-1 flex flex-col md:flex-row min-w-0 overflow-hidden">
+
+          <!-- Client Case Folders List Panel -->
+          <div class="w-full md:w-72 bg-white border-b md:border-b-0 md:border-r border-[#E2E8F0] flex flex-col shrink-0 max-h-64 md:max-h-none">
+            <div class="p-3.5 border-b border-[#E2E8F0] space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-[#0F172A]">Mijoz ish jildlari</h2>
+                <button id="newContractBtn" onclick="openContractModal(null)" class="hidden btn-primary px-2.5 py-1.5 text-xs">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Yangi ish
+                </button>
+              </div>
+              <div class="relative">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="contractSearch" oninput="renderContractsSidebar()" type="text"
+                  placeholder="Qidirish (ism, kod, shartnoma №)..."
+                  class="crm-input pl-8 py-1.5 text-xs" />
+              </div>
+            </div>
+            <div id="contractsList" class="flex-1 overflow-y-auto p-2.5 space-y-2"></div>
+          </div>
+
+          <!-- Active Case Folder Content -->
+          <main class="flex-1 overflow-y-auto p-4 lg:p-6">
+            <div id="emptyWorkspace" class="h-full min-h-[360px] flex flex-col items-center justify-center text-center">
+              <div class="w-12 h-12 rounded-xl bg-white border border-[#E2E8F0] flex items-center justify-center text-[#64748B] mb-3">
+                <i data-lucide="folder-open" class="w-6 h-6"></i>
+              </div>
+              <div class="text-sm font-semibold text-[#0F172A]">Mijoz ish jildini tanlang</div>
+              <div class="text-xs text-[#64748B] mt-1 max-w-xs">
+                Chap ro'yxatdan mijozni tanlang — barcha 9 modul, hujjatlar, moliyaviy ko'rsatkichlar va Excel eksport shu yerda ochiladi.
+              </div>
+            </div>
+
+            <div id="activeWorkspace" class="hidden space-y-4 max-w-[1280px] mx-auto">
+
+              <!-- Client & Case Header (Reference-matched) -->
+              <div class="crm-card p-4 lg:p-5">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                  <div class="flex items-center gap-3.5 min-w-0">
+                    <div id="wsAvatar" class="w-12 h-12 rounded-full bg-[#DBEAFE] text-[#1D4ED8] font-semibold text-base flex items-center justify-center shrink-0">NO</div>
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span id="wsCaseCode" class="pill pill-blue">YAN-2026-001</span>
+                        <span id="wsStatus" class="pill pill-blue">Jarayonda</span>
+                      </div>
+                      <h1 id="wsClientName" class="text-[22px] font-semibold text-[#0F172A] leading-snug mt-1 truncate">—</h1>
+                      <div id="wsContractMeta" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#64748B] mt-1"></div>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="exportCurrentContractExcel()" class="btn-success">
+                      <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                      <span>Excel (.xlsx) Eksport</span>
+                    </button>
+                    <button onclick="refreshActiveBundle()" class="btn-secondary">
+                      <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                      <span>Yangilash</span>
+                    </button>
+                    <div class="relative">
+                      <button onclick="toggleCaseActionsMenu()" class="btn-secondary px-2.5" title="Qo'shimcha amallar">
+                        <i data-lucide="more-vertical" class="w-4 h-4"></i>
+                      </button>
+                      <div id="caseActionsDropdown" class="hidden absolute right-0 mt-1.5 w-48 bg-white border border-[#E2E8F0] rounded-lg shadow-lg py-1 z-30">
+                        <button id="menuEditContract" onclick="toggleCaseActionsMenu(); openContractModal(state.activeContractId);"
+                          class="w-full text-left px-3.5 py-2 text-xs text-[#0F172A] hover:bg-[#F8FAFC] flex items-center gap-2">
+                          <i data-lucide="pencil" class="w-3.5 h-3.5 text-[#64748B]"></i> Shartnomani tahrirlash
+                        </button>
+                        <button onclick="toggleCaseActionsMenu(); switchTab('audit');"
+                          class="w-full text-left px-3.5 py-2 text-xs text-[#0F172A] hover:bg-[#F8FAFC] flex items-center gap-2">
+                          <i data-lucide="history" class="w-3.5 h-3.5 text-[#64748B]"></i> Harakatlar tarixi (Audit)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 9-Module Underline Navigation Tabs -->
+                <div id="moduleTabs" class="mt-4 pt-1 border-t border-[#F1F5F9] flex items-center gap-1 overflow-x-auto"></div>
+              </div>
+
+              <!-- Dynamic Module Workspace -->
+              <div id="moduleContent"></div>
+            </div>
+          </main>
+        </div>
+
+        <!-- SECTION 2: OTHER SIDEBAR SECTIONS (Dashboard / Calendar / Docs / Finance / Reports / Settings) -->
+        <main id="sectionOther" class="hidden flex-1 overflow-y-auto p-4 lg:p-6">
+          <div id="otherSectionContent" class="max-w-[1280px] mx-auto space-y-5"></div>
+        </main>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== CRUD MODAL ===================== -->
+  <div id="modalBackdrop" class="hidden fixed inset-0 bg-slate-900/50 z-40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl border border-[#E2E8F0] shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between">
+        <h3 id="modalTitle" class="text-[15px] font-semibold text-[#0F172A]">—</h3>
+        <button onclick="closeModal()" class="p-1 rounded-lg text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="modalBody" class="p-5 overflow-y-auto flex-1"></div>
+    </div>
+  </div>
+
+  <!-- ===================== FILE PREVIEW MODAL ===================== -->
+  <div id="previewBackdrop" class="hidden fixed inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl border border-[#E2E8F0] shadow-2xl w-full max-w-4xl h-[86vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+        <div id="previewTitle" class="font-semibold text-sm text-[#0F172A] truncate">Hujjat ko‘rish</div>
+        <div class="flex items-center gap-2 shrink-0">
+          <a id="previewDownloadLink" href="#" target="_blank" download class="btn-primary py-1.5 text-xs">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Yuklab olish
+          </a>
+          <button onclick="closePreview()" class="p-1.5 rounded-lg text-[#64748B] hover:bg-[#F1F5F9]">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div id="previewBody" class="flex-1 bg-[#F1F5F9] flex items-center justify-center overflow-auto"></div>
+    </div>
+  </div>
+
+<script>
+// ============================================================================
+// SUPABASE CONNECTION & CATALOGS (100% Preserved)
+// ============================================================================
+const SUPABASE_URL = 'https://driqciowlqmvribbpuud.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_VRCn93Hc3eKnFxuiaI4faA_ZaYo1Iz0';
+const STORAGE_BUCKET = 'crm_case_files';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const CATALOGS = {
+  contractStatuses: ['Jarayonda', 'Sudda', 'Tergovda', 'Kutishda', 'Yakunlangan', "To'xtatilgan"],
+  currencies: ['UZS', 'USD'],
+  caseTypes: ["Ma'muriy", 'Fuqarolik', 'Iqtisodiy', 'Jinoyat', 'Tergovga qadar', 'Konsalting'],
+  stageStatuses: ['1-instansiya', 'Apellyatsiya', 'Kassatsiya', 'Taftish', 'Ijro ishi', 'Yakunlangan'],
+  hearingEventTypes: ['Dastlabki eshituv', 'Asosiy sud majlisi', "So'roq", 'Yuzlashtirish', 'Ekspertiza', 'Sayyor sud', 'Boshqa'],
+  hearingStatuses: ['Rejalashtirilgan', "Bo'lib o'tdi", 'Qoldirildi', 'Bekor qilindi'],
+  deliveryMethods: ['E-xat', 'E-sud', 'My.gov.uz', 'Pochta (buyurtma)', "Qo'lda topshirildi", 'Telegram/Email'],
+  preparedResultStatuses: ['Kutilmoqda', 'Javob keldi', 'Qanoatlantirildi', 'Rad etildi', "Muddati o'tdi"],
+  copyTypes: ['Asl nusxa', 'Notarial nusxa', 'Oddiy nusxa', 'Elektron (PDF)'],
+  incomingStatuses: ['Yangi', 'Ijroda', 'Bajarildi', 'Shikoyat kiritildi', "Ma'lumot uchun"],
+  partyStatuses: ['Ishonch bildiruvchi', 'Javobgar', "Da'vogar", 'Uchinchi shaxs', 'Guvoh', 'Ekspert', 'Boshqa'],
+  incomePaymentMethods: ["Pul o'tkazish (Bank)", 'Naqd pul', 'Plastik karta (P2P)', 'Click / Payme'],
+  expensePaymentMethods: ["Pul o'tkazish (Bank)", 'Naqd pul', 'Plastik karta', 'E-sud / Billing'],
+  expenseCategories: ['Davlat boji', 'Pochta', 'Ekspertiza', 'Transport', 'Notarial xarajat', 'Boshqa'],
+};
+
+const state = {
+  user: null,
+  profile: null,
+  role: 'client',
+  activeSection: 'cases_hub', // dashboard | cases_hub | calendar | documents | finance | reports | settings
+  contracts: [],
+  activeContractId: null,
+  activeTab: 'overview',
+  hearingViewMode: 'list', // list | calendar
+  bundle: null,
+  alerts: [],
+};
+
+function renderIcons() {
+  if (window.lucide) lucide.createIcons();
+}
+
+// ============================================================================
+// HELPERS & RBAC
+// ============================================================================
+function normalizeRole(raw) {
+  const r = (raw || '').trim().toLowerCase();
+  if (r === 'admin') return 'admin';
+  if (['advocate', 'advokat', 'lawyer'].includes(r)) return 'advocate';
+  if (['assistant', 'yordamchi', 'secretary'].includes(r)) return 'assistant';
+  if (['accountant', 'buxgalter'].includes(r)) return 'accountant';
+  return 'client';
+}
+
+function formatPhoneAsDummyEmail(raw) {
+  const s = (raw || '').trim();
+  if (s.includes('@')) return s.toLowerCase();
+  let digits = s.replace(/\D/g, '');
+  if (digits.length === 9) digits = '998' + digits;
+  return `yan360.${digits}@gmail.com`;
+}
+
+function initialsOf(name) {
+  const parts = String(name || 'YN').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return (parts[0] || 'YN').slice(0, 2).toUpperCase();
+}
+
+function esc(str) {
+  return String(str ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function fmtDate(d) {
+  if (!d) return '—';
+  const dt = new Date(d);
+  if (isNaN(dt)) return String(d);
+  return `${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')}.${dt.getFullYear()}`;
+}
+
+function fmtDateTime(d) {
+  if (!d) return '—';
+  const dt = new Date(d);
+  if (isNaN(dt)) return String(d);
+  return `${fmtDate(dt)} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+}
+
+function fmtMoney(n, cur = 'UZS') {
+  const num = Math.round(Number(n || 0));
+  return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' ' + (cur || 'UZS');
+}
+
+function statusPillClass(status) {
+  if (['Yakunlangan', "Bo'lib o'tdi", 'Qanoatlantirildi', 'Bajarildi'].includes(status)) return 'pill-green';
+  if (['Bekor qilindi', 'Rad etildi', "Muddati o'tdi", "To'xtatilgan"].includes(status)) return 'pill-red';
+  if (['Kutishda', 'Qoldirildi', 'Kutilmoqda', 'Yangi'].includes(status)) return 'pill-amber';
+  return 'pill-blue';
+}
+
+function fileIconName(name) {
+  const lower = (name || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return 'file-text';
+  if (lower.endsWith('.doc') || lower.endsWith('.docx')) return 'file-type';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png')) return 'image';
+  return 'paperclip';
+}
+
+function canEdit(mod) {
+  const r = state.role;
+  if (r === 'admin' || r === 'advocate') return true;
+  if (r === 'assistant') return ['cases', 'hearings', 'prepared', 'submitted', 'parties', 'incoming'].includes(mod);
+  if (r === 'accountant') return ['income', 'expense'].includes(mod);
+  return false;
+}
+
+function canDelete(mod) {
+  const r = state.role;
+  if (r === 'admin' || r === 'advocate') return true;
+  if (r === 'assistant') return mod === 'hearings';
+  if (r === 'accountant') return ['income', 'expense'].includes(mod);
+  return false;
+}
+
+function canViewTab(tab) {
+  const r = state.role;
+  if (r === 'admin' || r === 'advocate') return true;
+  if (r === 'assistant') return !['income', 'expense', 'audit'].includes(tab);
+  if (r === 'accountant') return ['overview', 'parties', 'income', 'expense', 'audit'].includes(tab);
+  return false;
+}
+
+function optionsHtml(list, selected) {
+  return list.map(v => `<option value="${esc(v)}" ${v === selected ? 'selected' : ''}>${esc(v)}</option>`).join('');
+}
+
+function toggleMobileNav(open) {
+  const sbEl = document.getElementById('appSidebar');
+  const bd = document.getElementById('mobileNavBackdrop');
+  if (open) {
+    sbEl.classList.remove('-translate-x-full');
+    bd.classList.remove('hidden');
+  } else {
+    sbEl.classList.add('-translate-x-full');
+    bd.classList.add('hidden');
+  }
+}
+
+function toggleAccountMenu() {
+  document.getElementById('accountDropdown').classList.toggle('hidden');
+}
+
+function toggleCaseActionsMenu() {
+  document.getElementById('caseActionsDropdown').classList.toggle('hidden');
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#accountDropdown') && !e.target.closest('[onclick*="toggleAccountMenu"]')) {
+    document.getElementById('accountDropdown')?.classList.add('hidden');
+  }
+  if (!e.target.closest('#caseActionsDropdown') && !e.target.closest('[onclick*="toggleCaseActionsMenu"]')) {
+    document.getElementById('caseActionsDropdown')?.classList.add('hidden');
+  }
+});
+
+// ============================================================================
+// AUTH FLOW
+// ============================================================================
+async function boot() {
+  renderIcons();
+  const { data: { session } } = await sb.auth.getSession();
+  if (session?.user) {
+    await initStaffSession(session.user);
+  }
+}
+
+async function handleLogin() {
+  const idInput = document.getElementById('loginIdentifier').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  const errEl = document.getElementById('loginError');
+  errEl.classList.add('hidden');
+  if (!idInput || !password) {
+    errEl.textContent = 'Telefon raqam va parolni kiriting.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  const btn = document.getElementById('loginBtn');
+  btn.disabled = true;
+  btn.textContent = 'Tekshirilmoqda...';
+  const email = formatPhoneAsDummyEmail(idInput);
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  btn.disabled = false;
+  btn.textContent = 'Portalga kirish';
+  if (error) {
+    errEl.textContent = 'Kirish xatoligi: ' + error.message;
+    errEl.classList.remove('hidden');
+    return;
+  }
+  await initStaffSession(data.user);
+}
+
+async function initStaffSession(user) {
+  const { data: prof } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+  const role = normalizeRole(prof?.role);
+  if (role === 'client') {
+    await sb.auth.signOut();
+    const errEl = document.getElementById('loginError');
+    errEl.textContent = 'Ushbu veb-portal faqat advokat, kotib va buxgalterlar uchun. Mijozlar YAN360 mobil ilovasidan foydalanadi.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  state.user = user;
+  state.profile = prof || { full_name: user.email };
+  state.role = role;
+
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('portalView').classList.remove('hidden');
+
+  const displayName = state.profile.full_name || user.email;
+  document.getElementById('staffName').textContent = displayName;
+  document.getElementById('staffAvatar').textContent = initialsOf(displayName);
+  const roleLabels = { admin: 'ADMIN', advocate: 'ADVOKAT (RAHBAR)', assistant: 'ISH YURITUVCHI KOTIB', accountant: 'BUXGALTER' };
+  document.getElementById('staffRoleBadge').textContent = roleLabels[role] || role;
+
+  if (role === 'admin' || role === 'advocate') {
+    document.getElementById('newContractBtn').classList.remove('hidden');
+  }
+  if (role === 'assistant') {
+    document.getElementById('navFinanceBtn').classList.add('hidden');
+  }
+
+  await Promise.all([loadContracts(), loadDeadlineAlerts()]);
+  if (state.contracts.length && !state.activeContractId) {
+    await selectContract(state.contracts[0].id);
+  }
+  renderIcons();
+}
+
+async function handleLogout() {
+  await sb.auth.signOut();
+  location.reload();
+}
+
+// ============================================================================
+// SIDEBAR NAVIGATION SECTIONS
+// ============================================================================
+function updateBreadcrumb(parts) {
+  document.getElementById('topBreadcrumb').innerHTML = parts
+    .map((p, idx) => idx === parts.length - 1
+      ? `<span class="font-semibold text-[#0F172A]">${esc(p)}</span>`
+      : `<span>${esc(p)}</span><i data-lucide="chevron-right" class="w-3.5 h-3.5 text-[#94A3B8]"></i>`)
+    .join('');
+  renderIcons();
+}
+
+async function switchSection(sec) {
+  state.activeSection = sec;
+  toggleMobileNav(false);
+  document.querySelectorAll('#sidebarNav .nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.sec === sec);
+  });
+
+  const hub = document.getElementById('sectionCasesHub');
+  const other = document.getElementById('sectionOther');
+  if (sec === 'cases_hub') {
+    hub.classList.remove('hidden');
+    other.classList.add('hidden');
+    const c = state.bundle?.contract;
+    updateBreadcrumb(c ? ['Mijozlar va ishlar', c.case_code || c.client_name] : ['Mijozlar va ishlar']);
+    return;
+  }
+
+  hub.classList.add('hidden');
+  other.classList.remove('hidden');
+  const box = document.getElementById('otherSectionContent');
+  box.innerHTML = `<div class="crm-card p-8 text-center text-sm text-[#64748B]">Yuklanmoqda...</div>`;
+
+  if (sec === 'dashboard') {
+    updateBreadcrumb(['Bosh sahifa']);
+    await renderFirmDashboard(box);
+  } else if (sec === 'calendar') {
+    updateBreadcrumb(['Kalendar']);
+    await renderFirmCalendar(box);
+  } else if (sec === 'documents') {
+    updateBreadcrumb(['Hujjatlar']);
+    await renderFirmDocuments(box);
+  } else if (sec === 'finance') {
+    updateBreadcrumb(['Moliyaviy operatsiyalar']);
+    await renderFirmFinance(box);
+  } else if (sec === 'reports') {
+    updateBreadcrumb(['Hisobotlar']);
+    await renderFirmReports(box);
+  } else if (sec === 'settings') {
+    updateBreadcrumb(['Sozlamalar']);
+    renderFirmSettings(box);
+  }
+  renderIcons();
+}
+
+async function renderFirmDashboard(box) {
+  const totalContracts = state.contracts.length;
+  const activeContracts = state.contracts.filter(c => c.status !== 'Yakunlangan').length;
+  const totalFee = state.contracts.reduce((s, c) => s + Number(c.contract_amount || 0), 0);
+  const totalPaid = state.contracts.reduce((s, c) => s + Number(c.total_paid || 0), 0);
+  const totalDebt = state.contracts.reduce((s, c) => s + Number(c.remaining_debt || 0), 0);
+
+  const { data: upcoming } = state.role !== 'accountant'
+    ? await sb.from('crm_hearings').select('*').gte('hearing_datetime', new Date().toISOString()).order('hearing_datetime').limit(6)
+    : { data: [] };
+  const cMap = Object.fromEntries(state.contracts.map(c => [c.id, c]));
+
+  box.innerHTML = `
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-2xl font-semibold text-[#0F172A]">Bosh sahifa</h1>
+        <p class="text-xs text-[#64748B] mt-0.5">YANN Advokatlik Firmasi bo'yicha umumiy holat</p>
+      </div>
+      <button onclick="switchSection('cases_hub')" class="btn-primary">
+        <i data-lucide="folder-kanban" class="w-4 h-4"></i> Mijozlar va ishlarga o'tish
+      </button>
+    </div>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="crm-card p-4">
+        <div class="text-xs text-[#64748B] font-medium">Jami ish jildlari</div>
+        <div class="text-2xl font-semibold text-[#0F172A] mt-1">${totalContracts}</div>
+        <div class="text-xs text-[#2563EB] mt-1">${activeContracts} ta faol jarayonda</div>
+      </div>
+      <div class="crm-card p-4">
+        <div class="text-xs text-[#64748B] font-medium">Shoshilinch muddatlar</div>
+        <div class="text-2xl font-semibold text-[#D97706] mt-1">${state.alerts.length}</div>
+        <div class="text-xs text-[#64748B] mt-1">3 kun / 1 kun ichida</div>
+      </div>
+      ${state.role !== 'assistant' ? `
+      <div class="crm-card p-4 bg-[#F0FDF4]/60 border-[#DCFCE7]">
+        <div class="text-xs text-[#15803D] font-medium">Jami tushum (Kirim)</div>
+        <div class="text-xl font-semibold text-[#15803D] mt-1">${fmtMoney(totalPaid)}</div>
+        <div class="text-xs text-[#64748B] mt-1">Shartnoma: ${fmtMoney(totalFee)}</div>
+      </div>
+      <div class="crm-card p-4 bg-[#FEF2F2]/60 border-[#FEE2E2]">
+        <div class="text-xs text-[#DC2626] font-medium">Qoldiq qarzdorlik</div>
+        <div class="text-xl font-semibold text-[#DC2626] mt-1">${fmtMoney(totalDebt)}</div>
+        <div class="text-xs text-[#64748B] mt-1">Barcha shartnomalar bo'yicha</div>
+      </div>` : ''}
+    </div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      <div class="crm-card p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-base font-semibold text-[#0F172A]">Yaqinlashayotgan sud majlislari</h2>
+          <button onclick="switchSection('calendar')" class="text-xs font-semibold text-[#2563EB] hover:underline">Barchasi →</button>
+        </div>
+        ${(upcoming && upcoming.length) ? `
+          <div class="divide-y divide-[#F1F5F9]">
+            ${upcoming.map(h => {
+              const c = cMap[h.contract_id];
+              return `<div class="py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <div class="text-sm font-medium text-[#0F172A]">${esc(h.event_type)} • ${esc(c?.client_name || 'Mijoz')}</div>
+                  <div class="text-xs text-[#64748B]">${fmtDateTime(h.hearing_datetime)} ${h.location_or_link ? '• ' + esc(h.location_or_link) : ''}</div>
+                </div>
+                <button onclick="openContractFromAnywhere('${h.contract_id}','hearings')" class="btn-secondary py-1 px-2.5 text-xs">Ochish</button>
+              </div>`;
+            }).join('')}
+          </div>` : `<div class="text-xs text-[#64748B] py-6 text-center">Rejalashtirilgan majlislar topilmadi</div>`}
+      </div>
+      <div class="crm-card p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-base font-semibold text-[#0F172A]">So'nggi ish jildlari</h2>
+          <button onclick="switchSection('cases_hub')" class="text-xs font-semibold text-[#2563EB] hover:underline">Barchasi →</button>
+        </div>
+        <div class="divide-y divide-[#F1F5F9]">
+          ${state.contracts.slice(0, 6).map(c => `
+            <div class="py-2.5 flex items-center justify-between gap-3">
+              <div>
+                <div class="text-sm font-medium text-[#0F172A]">${esc(c.client_name)} <span class="text-xs text-[#64748B]">(${esc(c.case_code)})</span></div>
+                <div class="text-xs text-[#64748B]">Shartnoma № ${esc(c.contract_number || '—')} • ${c.cases_count || 0} ish</div>
+              </div>
+              <button onclick="openContractFromAnywhere('${c.id}','overview')" class="btn-secondary py-1 px-2.5 text-xs">Ochish</button>
+            </div>`).join('')}
+        </div>
+      </div>
+    </div>`;
+}
+
+async function renderFirmCalendar(box) {
+  if (state.role === 'accountant') {
+    box.innerHTML = `<div class="crm-card p-8 text-center text-sm text-[#64748B]">Buxgalter roli uchun kalendar bo'limi yopiq.</div>`;
+    return;
+  }
+  const { data: hearings } = await sb.from('crm_hearings').select('*').order('hearing_datetime', { ascending: true });
+  const cMap = Object.fromEntries(state.contracts.map(c => [c.id, c]));
+  box.innerHTML = `
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-2xl font-semibold text-[#0F172A]">Sud va tergov kalendari</h1>
+        <p class="text-xs text-[#64748B] mt-0.5">Barcha mijozlar bo'yicha belgilangan majlislar jadvali</p>
+      </div>
+    </div>
+    <div class="crm-card overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="crm-table">
+          <thead>
+            <tr><th>Sana va vaqti</th><th>Mijoz / Ish kodi</th><th>Tadbir turi</th><th>Sud / Zal / Zoom</th><th>Mas'ul</th><th>Holati</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${(hearings && hearings.length) ? hearings.map(h => {
+              const c = cMap[h.contract_id];
+              return `<tr>
+                <td class="font-semibold text-[#0F172A] whitespace-nowrap">${fmtDateTime(h.hearing_datetime)}</td>
+                <td><div class="font-medium text-[#0F172A]">${esc(c?.client_name || '—')}</div><div class="text-xs text-[#64748B]">${esc(c?.case_code || '')}</div></td>
+                <td>${esc(h.event_type)}</td>
+                <td class="text-[#475569]">${esc(h.location_or_link || '—')}</td>
+                <td>${esc(h.participant_name || '—')}</td>
+                <td><span class="pill ${statusPillClass(h.status)}">${esc(h.status)}</span></td>
+                <td class="text-right"><button onclick="openContractFromAnywhere('${h.contract_id}','hearings')" class="text-xs font-semibold text-[#2563EB] hover:underline">Ish jildi →</button></td>
+              </tr>`;
+            }).join('') : `<tr><td colspan="7" class="text-center text-[#64748B] py-10">Majlislar topilmadi</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+async function renderFirmDocuments(box) {
+  if (state.role === 'accountant') {
+    box.innerHTML = `<div class="crm-card p-8 text-center text-sm text-[#64748B]">Buxgalter roli uchun hujjatlar bo'limi yopiq.</div>`;
+    return;
+  }
+  const { data: docs } = await sb.from('crm_documents').select('*').order('created_at', { ascending: false }).limit(80);
+  const cMap = Object.fromEntries(state.contracts.map(c => [c.id, c]));
+  const catNames = { prepared: 'Tayyorlangan', submitted: 'Taqdim etilgan (Opis)', incoming: 'Sud / Organ' };
+  box.innerHTML = `
+    <div>
+      <h1 class="text-2xl font-semibold text-[#0F172A]">Barcha hujjatlar</h1>
+      <p class="text-xs text-[#64748B] mt-0.5">Barcha ish jildlari bo'yicha yagona hujjatlar ombori</p>
+    </div>
+    <div class="crm-card overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="crm-table">
+          <thead>
+            <tr><th>Hujjat</th><th>Mijoz</th><th>Bo'lim</th><th>Muddat</th><th>Fayl</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${(docs && docs.length) ? docs.map(d => {
+              const c = cMap[d.contract_id];
+              return `<tr>
+                <td><div class="font-medium text-[#0F172A]">${esc(d.title)}</div><div class="text-xs text-[#64748B]">${esc(d.doc_number || '')}</div></td>
+                <td><div class="font-medium">${esc(c?.client_name || '—')}</div><div class="text-xs text-[#64748B]">${esc(c?.case_code || '')}</div></td>
+                <td><span class="pill pill-slate">${catNames[d.doc_category] || d.doc_category}</span></td>
+                <td>${deadlineBadge(d) || '—'}</td>
+                <td>${d.file_path ? `<button onclick="previewStorageFile('${esc(d.file_path)}','${esc(d.file_name)}')" class="btn-secondary py-1 px-2.5 text-xs"><i data-lucide="${fileIconName(d.file_name)}" class="w-3.5 h-3.5 text-[#2563EB]"></i> Ko'rish</button>` : '—'}</td>
+                <td class="text-right"><button onclick="openContractFromAnywhere('${d.contract_id}','${d.doc_category}')" class="text-xs font-semibold text-[#2563EB] hover:underline">Ochish →</button></td>
+              </tr>`;
+            }).join('') : `<tr><td colspan="6" class="text-center text-[#64748B] py-10">Hujjatlar topilmadi</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+async function renderFirmFinance(box) {
+  if (state.role === 'assistant') {
+    box.innerHTML = `<div class="crm-card p-8 text-center text-sm text-[#64748B]">Kotib roli uchun moliya bo'limi yopiq.</div>`;
+    return;
+  }
+  const { data: txs } = await sb.from('crm_transactions').select('*').order('tx_date', { ascending: false }).limit(100);
+  const cMap = Object.fromEntries(state.contracts.map(c => [c.id, c]));
+  const totalIn = (txs || []).filter(t => t.tx_type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0);
+  const totalOut = (txs || []).filter(t => t.tx_type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0);
+
+  box.innerHTML = `
+    <div>
+      <h1 class="text-2xl font-semibold text-[#0F172A]">Moliyaviy operatsiyalar</h1>
+      <p class="text-xs text-[#64748B] mt-0.5">Barcha shartnomalar bo'yicha kirim va chiqimlar reyestri</p>
+    </div>
+    <div class="grid sm:grid-cols-3 gap-4">
+      <div class="crm-card p-4 bg-[#F0FDF4]/60 border-[#DCFCE7]">
+        <div class="text-xs font-medium text-[#15803D]">Jami kirim (To'lovlar)</div>
+        <div class="text-xl font-semibold text-[#15803D] mt-1">${fmtMoney(totalIn)}</div>
+      </div>
+      <div class="crm-card p-4 bg-[#FEF2F2]/60 border-[#FEE2E2]">
+        <div class="text-xs font-medium text-[#DC2626]">Jami chiqim (Xarajatlar)</div>
+        <div class="text-xl font-semibold text-[#DC2626] mt-1">${fmtMoney(totalOut)}</div>
+      </div>
+      <div class="crm-card p-4">
+        <div class="text-xs font-medium text-[#64748B]">Sof qoldiq (Kirim − Chiqim)</div>
+        <div class="text-xl font-semibold text-[#0F172A] mt-1">${fmtMoney(totalIn - totalOut)}</div>
+      </div>
+    </div>
+    <div class="crm-card overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="crm-table">
+          <thead><tr><th>Sana</th><th>Mijoz</th><th>Turi</th><th>Summa</th><th>Usul / Kategoriya</th><th>Izoh</th></tr></thead>
+          <tbody>
+            ${(txs && txs.length) ? txs.map(t => {
+              const c = cMap[t.contract_id];
+              const isInc = t.tx_type === 'income';
+              return `<tr>
+                <td class="whitespace-nowrap">${fmtDate(t.tx_date)}</td>
+                <td><button onclick="openContractFromAnywhere('${t.contract_id}','${isInc ? 'income' : 'expense'}')" class="font-medium text-[#2563EB] hover:underline">${esc(c?.client_name || '—')}</button></td>
+                <td><span class="pill ${isInc ? 'pill-green' : 'pill-red'}">${isInc ? 'Kirim' : 'Chiqim'}</span></td>
+                <td class="font-semibold ${isInc ? 'text-[#15803D]' : 'text-[#DC2626]'}">${isInc ? '+' : '-'}${fmtMoney(t.amount, t.currency)}</td>
+                <td class="text-[#475569]">${esc(t.expense_category || t.payment_method || '—')}</td>
+                <td class="text-[#64748B]">${esc(t.note || '—')}</td>
+              </tr>`;
+            }).join('') : `<tr><td colspan="6" class="text-center text-[#64748B] py-10">Operatsiyalar topilmadi</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+async function renderFirmReports(box) {
+  box.innerHTML = `
+    <div>
+      <h1 class="text-2xl font-semibold text-[#0F172A]">Hisobotlar va eksport</h1>
+      <p class="text-xs text-[#64748B] mt-0.5">Har bir mijozning 9-modulli ish jildini Excel (.xlsx) formatida yuklab olish</p>
+    </div>
+    <div class="crm-card overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="crm-table">
+          <thead><tr><th>Ish ID</th><th>Mijoz</th><th>Shartnoma №</th><th>Holati</th><th>Shartnoma summasi</th><th>Qoldiq</th><th class="text-right">Eksport</th></tr></thead>
+          <tbody>
+            ${state.contracts.map(c => `
+              <tr>
+                <td><span class="pill pill-blue">${esc(c.case_code)}</span></td>
+                <td class="font-semibold text-[#0F172A]">${esc(c.client_name)}</td>
+                <td>${esc(c.contract_number || '—')}</td>
+                <td><span class="pill ${statusPillClass(c.status)}">${esc(c.status)}</span></td>
+                <td>${state.role !== 'assistant' ? fmtMoney(c.contract_amount, c.currency) : '—'}</td>
+                <td class="font-semibold ${Number(c.remaining_debt) > 0 ? 'text-[#DC2626]' : 'text-[#15803D]'}">${state.role !== 'assistant' ? fmtMoney(c.remaining_debt, c.currency) : '—'}</td>
+                <td class="text-right">
+                  <button onclick="openContractFromAnywhere('${c.id}','overview')" class="btn-secondary py-1 px-2.5 text-xs">Ochish</button>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+function renderFirmSettings(box) {
+  const roleLabels = { admin: 'Administrator', advocate: 'Advokat (Rahbar)', assistant: 'Ish yurituvchi kotib', accountant: 'Buxgalter' };
+  box.innerHTML = `
+    <div>
+      <h1 class="text-2xl font-semibold text-[#0F172A]">Sozlamalar</h1>
+      <p class="text-xs text-[#64748B] mt-0.5">Foydalanuvchi profili va tizim vakolatlari</p>
+    </div>
+    <div class="crm-card p-5 max-w-xl space-y-3 text-sm">
+      <div class="flex items-center gap-3 pb-3 border-b border-[#F1F5F9]">
+        <div class="w-12 h-12 rounded-full bg-[#DBEAFE] text-[#1D4ED8] font-semibold flex items-center justify-center">${initialsOf(state.profile?.full_name)}</div>
+        <div>
+          <div class="font-semibold text-[#0F172A]">${esc(state.profile?.full_name || '—')}</div>
+          <div class="text-xs text-[#64748B]">${roleLabels[state.role] || state.role}</div>
+        </div>
+      </div>
+      <div class="flex justify-between py-1"><span class="text-[#64748B]">Email / Login</span><span class="font-medium">${esc(state.user?.email || '—')}</span></div>
+      <div class="flex justify-between py-1"><span class="text-[#64748B]">Telefon</span><span class="font-medium">${esc(state.profile?.phone || '—')}</span></div>
+      <div class="flex justify-between py-1"><span class="text-[#64748B]">Tizim versiyasi</span><span class="font-medium">YAN360 Legal CRM v2.0.0</span></div>
+      <div class="pt-3 border-t border-[#F1F5F9]">
+        <button onclick="handleLogout()" class="btn-secondary text-[#DC2626] border-[#FEE2E2] hover:bg-[#FEF2F2]">
+          <i data-lucide="log-out" class="w-4 h-4"></i> Tizimdan chiqish
+        </button>
+      </div>
+    </div>`;
+}
+
+async function openContractFromAnywhere(contractId, tabId = 'overview') {
+  state.activeTab = tabId;
+  await switchSection('cases_hub');
+  await selectContract(contractId);
+}
+
+// ============================================================================
+// DATA LOADING & CLIENT SIDEBAR
+// ============================================================================
+async function loadContracts() {
+  const { data } = await sb.from('crm_contracts_summary').select('*').order('created_at', { ascending: false });
+  state.contracts = data || [];
+  renderContractsSidebar();
+  if (state.activeContractId) {
+    await loadBundle(state.activeContractId);
+  }
+}
+
+async function loadDeadlineAlerts() {
+  if (state.role === 'accountant') {
+    document.getElementById('alertsBtn').classList.add('hidden');
+    document.getElementById('bellBtn').classList.add('hidden');
+    return;
+  }
+  const { data } = await sb.from('crm_deadline_alerts').select('*').in('alert_level', ['overdue', 'red', 'yellow']).order('days_remaining', { ascending: true });
+  state.alerts = data || [];
+  document.getElementById('alertsCount').textContent = state.alerts.length;
+  document.getElementById('bellDot').classList.toggle('hidden', state.alerts.length === 0);
+}
+
+function renderContractsSidebar() {
+  const q = (document.getElementById('contractSearch').value || '').trim().toLowerCase();
+  const list = state.contracts.filter(c =>
+    !q ||
+    (c.client_name || '').toLowerCase().includes(q) ||
+    (c.case_code || '').toLowerCase().includes(q) ||
+    (c.contract_number || '').toLowerCase().includes(q)
+  );
+  const el = document.getElementById('contractsList');
+  if (!list.length) {
+    el.innerHTML = `<div class="p-6 text-center text-xs text-[#64748B]">Ish jildlari topilmadi</div>`;
+    return;
+  }
+  el.innerHTML = list.map(c => {
+    const active = c.id === state.activeContractId;
+    return `
+      <button onclick="selectContract('${c.id}')"
+        class="w-full text-left p-3 rounded-lg border transition ${active ? 'bg-[#EFF6FF] border-[#2563EB]' : 'bg-white border-[#E2E8F0] hover:bg-[#F8FAFC]'}">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-[#2563EB]">${esc(c.case_code || 'YAN')}</span>
+          <span class="pill ${statusPillClass(c.status)} text-[11px] py-0 px-2">${esc(c.status)}</span>
+        </div>
+        <div class="font-semibold text-sm text-[#0F172A] truncate mt-1">${esc(c.client_name || 'Nomsiz mijoz')}</div>
+        <div class="text-xs text-[#64748B] flex items-center justify-between mt-1">
+          <span class="truncate">Shartnoma: ${esc(c.contract_number || '—')}</span>
+          <span class="shrink-0 font-medium">${c.cases_count || 0} ish</span>
+        </div>
+      </button>`;
+  }).join('');
+}
+
+async function selectContract(id) {
+  state.activeContractId = id;
+  renderContractsSidebar();
+  document.getElementById('emptyWorkspace').classList.add('hidden');
+  document.getElementById('activeWorkspace').classList.remove('hidden');
+  await loadBundle(id);
+}
+
+async function refreshActiveBundle() {
+  if (state.activeContractId) {
+    await Promise.all([loadBundle(state.activeContractId), loadDeadlineAlerts()]);
+  }
+}
+
+async function loadBundle(contractId) {
+  const [cRes, casesRes, hearRes, docRes, partyRes, txRes, auditRes] = await Promise.all([
+    sb.from('crm_contracts_summary').select('*').eq('id', contractId).maybeSingle(),
+    state.role !== 'accountant' ? sb.from('crm_cases').select('*').eq('contract_id', contractId).order('case_index') : Promise.resolve({ data: [] }),
+    state.role !== 'accountant' ? sb.from('crm_hearings').select('*').eq('contract_id', contractId).order('hearing_datetime') : Promise.resolve({ data: [] }),
+    state.role !== 'accountant' ? sb.from('crm_documents').select('*').eq('contract_id', contractId).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+    sb.from('crm_parties').select('*').eq('contract_id', contractId).order('created_at'),
+    state.role !== 'assistant' ? sb.from('crm_transactions').select('*').eq('contract_id', contractId).order('tx_date', { ascending: false }) : Promise.resolve({ data: [] }),
+    state.role !== 'assistant' ? sb.from('crm_audit_logs').select('*').eq('contract_id', contractId).order('created_at', { ascending: false }).limit(50) : Promise.resolve({ data: [] }),
+  ]);
+
+  if (!cRes.data) return;
+  const auditRows = auditRes.data || [];
+  const actorIds = [...new Set(auditRows.map(a => a.actor_id).filter(Boolean))];
+  const actorNames = {};
+  if (actorIds.length) {
+    const { data: profRows } = await sb.from('profiles').select('id, full_name').in('id', actorIds);
+    for (const p of (profRows || [])) {
+      actorNames[p.id] = p.full_name || p.id.slice(0, 8);
+    }
+  }
+
+  state.bundle = {
+    contract: cRes.data,
+    cases: casesRes.data || [],
+    hearings: hearRes.data || [],
+    documents: docRes.data || [],
+    parties: partyRes.data || [],
+    transactions: txRes.data || [],
+    audit: auditRows,
+    actorNames,
+  };
+
+  const c = state.bundle.contract;
+  document.getElementById('wsAvatar').textContent = initialsOf(c.client_name);
+  document.getElementById('wsCaseCode').textContent = c.case_code || '—';
+  const stEl = document.getElementById('wsStatus');
+  stEl.textContent = c.status || 'Jarayonda';
+  stEl.className = `pill ${statusPillClass(c.status)}`;
+  document.getElementById('wsClientName').textContent = c.client_name || 'Mijoz';
+  document.getElementById('wsContractMeta').innerHTML = `
+    <span class="inline-flex items-center gap-1"><i data-lucide="file-signature" class="w-3.5 h-3.5 text-[#94A3B8]"></i> Shartnoma № ${esc(c.contract_number || '—')}</span>
+    <span class="text-[#CBD5E1]">|</span>
+    <span class="inline-flex items-center gap-1"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#94A3B8]"></i> Tuzilgan: ${fmtDate(c.contract_date)}</span>
+    <span class="text-[#CBD5E1]">|</span>
+    <span class="inline-flex items-center gap-1"><i data-lucide="clock" class="w-3.5 h-3.5 text-[#94A3B8]"></i> Muddat: ${fmtDate(c.deadline_date)}</span>`;
+
+  document.getElementById('menuEditContract').classList.toggle('hidden', !canEdit('overview'));
+
+  if (state.activeSection === 'cases_hub') {
+    updateBreadcrumb(['Mijozlar va ishlar', c.case_code || c.client_name]);
+  }
+
+  renderModuleTabs();
+  renderActiveTab();
+  renderIcons();
+}
+
+// ============================================================================
+// 9-MODULE NAVIGATION TABS (Lucide Icons + Clean Underline)
+// ============================================================================
+const ALL_TABS = [
+  { id: 'overview', label: "Umumiy ma'lumot", icon: 'layout-dashboard' },
+  { id: 'cases', label: 'Ish tafsilotlari', icon: 'list-checks' },
+  { id: 'hearings', label: 'Sud kunlari', icon: 'calendar-clock' },
+  { id: 'prepared', label: 'Tayyorlangan hujjatlar', icon: 'file-pen-line' },
+  { id: 'submitted', label: 'Taqdim etilgan (Opis)', icon: 'folder-input' },
+  { id: 'parties', label: 'Rekvizitlar', icon: 'id-card' },
+  { id: 'incoming', label: 'Sud / Organ hujjatlari', icon: 'landmark' },
+  { id: 'income', label: 'Moliya: Kirim', icon: 'arrow-down-left' },
+  { id: 'expense', label: 'Moliya: Chiqim', icon: 'arrow-up-right' },
+  { id: 'audit', label: 'Audit Log', icon: 'history' },
+];
+
+function renderModuleTabs() {
+  const visible = ALL_TABS.filter(t => canViewTab(t.id));
+  if (!visible.some(t => t.id === state.activeTab)) state.activeTab = visible[0].id;
+  document.getElementById('moduleTabs').innerHTML = visible.map(t => `
+    <button onclick="switchTab('${t.id}')" class="mod-tab ${state.activeTab === t.id ? 'active' : ''}">
+      <i data-lucide="${t.icon}" class="w-3.5 h-3.5"></i>
+      <span>${t.label}</span>
+    </button>
+  `).join('');
+  renderIcons();
+}
+
+function switchTab(id) {
+  state.activeTab = id;
+  renderModuleTabs();
+  renderActiveTab();
+  renderIcons();
+}
+
+function renderActiveTab() {
+  const el = document.getElementById('moduleContent');
+  const b = state.bundle;
+  if (!b) return;
+
+  if (state.activeTab === 'overview') return renderOverview(el, b);
+  if (state.activeTab === 'cases') return renderCases(el, b.cases);
+  if (state.activeTab === 'hearings') return renderHearings(el, b.hearings, b.cases);
+  if (state.activeTab === 'prepared') return renderDocs(el, 'prepared', b.documents.filter(d => d.doc_category === 'prepared'));
+  if (state.activeTab === 'submitted') return renderDocs(el, 'submitted', b.documents.filter(d => d.doc_category === 'submitted'));
+  if (state.activeTab === 'parties') return renderParties(el, b.parties);
+  if (state.activeTab === 'incoming') return renderDocs(el, 'incoming', b.documents.filter(d => d.doc_category === 'incoming'));
+  if (state.activeTab === 'income') return renderTransactions(el, 'income', b.transactions.filter(t => t.tx_type === 'income'), b.contract);
+  if (state.activeTab === 'expense') return renderTransactions(el, 'expense', b.transactions.filter(t => t.tx_type === 'expense'), b.contract);
+  if (state.activeTab === 'audit') return renderAudit(el, b.audit);
+}
+
+// ============================================================================
+// MODULE 1 — UMUMIY MA'LUMOT (Enterprise Overview Dashboard)
+// ============================================================================
+function renderOverview(el, b) {
+  const c = b.contract;
+  const primaryCase = b.cases[0] || null;
+  const showFinance = state.role !== 'assistant';
+  const amount = Number(c.contract_amount || 0);
+  const paid = Number(c.total_paid || 0);
+  const debt = Number(c.remaining_debt || 0);
+  const pct = amount > 0 ? Math.min(100, Math.max(0, (paid / amount) * 100)) : 0;
+  const names = b.actorNames || {};
+
+  el.innerHTML = `
+    <div class="space-y-4">
+      <div class="grid lg:grid-cols-12 gap-4">
+        <!-- Contract & Case Passport -->
+        <div class="${showFinance ? 'lg:col-span-7' : 'lg:col-span-12'} crm-card p-5">
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-2">
+              <i data-lucide="file-text" class="w-4 h-4 text-[#142D50]"></i>
+              <h2 class="text-[15px] font-semibold text-[#0F172A]">Umumiy ma'lumot (Shartnoma va ish pasporti)</h2>
+            </div>
+            ${canEdit('overview') ? `<button onclick="openContractModal('${c.id}')" class="btn-secondary py-1 px-2.5 text-xs"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Tahrirlash</button>` : ''}
+          </div>
+          <div class="divide-y divide-[#F1F5F9] text-[13.5px]">
+            <div class="py-2 flex justify-between gap-4"><span class="text-[#64748B]">Ish ID</span><span class="pill pill-blue">${esc(c.case_code)}</span></div>
+            <div class="py-2 flex justify-between gap-4"><span class="text-[#64748B]">Ishonch bildiruvchi</span><span class="font-semibold text-[#0F172A] text-right">${esc(c.client_name)}</span></div>
+            <div class="py-2 flex justify-between gap-4"><span class="text-[#64748B]">Shartnoma №</span><span class="font-medium text-[#0F172A] text-right">${esc(c.contract_number || '—')} ${c.contract_date ? `(${fmtDate(c.contract_date)})` : ''}</span></div>
+            <div class="py-2 flex justify-between gap-4">
+              <span class="text-[#64748B]">Biriktirilgan order</span>
+              <span class="font-medium text-[#0F172A] text-right">
+                ${esc(c.order_number || '—')} ${c.order_date ? `(${fmtDate(c.order_date)})` : ''}
+                ${c.order_file_path ? `<button onclick="previewStorageFile('${esc(c.order_file_path)}','${esc(c.order_file_name)}')" class="ml-2 text-xs font-semibold text-[#2563EB] hover:underline">Ko'rish</button>` : ''}
+              </span>
+            </div>
+            <div class="py-2 flex justify-between gap-4"><span class="text-[#64748B]">Biriktirilgan sud ishlari</span><span class="font-medium text-[#0F172A] text-right">${esc(c.linked_case_numbers || '—')}</span></div>
+            <div class="py-2 flex justify-between gap-4"><span class="text-[#64748B]">Boshlangan / Muddat</span><span class="font-medium text-[#0F172A] text-right inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#64748B]"></i> ${fmtDate(c.start_date)} — ${fmtDate(c.deadline_date)}</span></div>
+            <div class="py-2.5 flex justify-between gap-4"><span class="text-[#64748B] shrink-0">Nizo haqida</span><span class="text-[#0F172A] text-right">${esc(c.dispute_summary || '—')}</span></div>
+          </div>
+        </div>
+
+        <!-- Financial KPI Panel -->
+        ${showFinance ? `
+        <div class="lg:col-span-5 crm-card p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center gap-2 mb-4">
+              <i data-lucide="wallet" class="w-4 h-4 text-[#142D50]"></i>
+              <h2 class="text-[15px] font-semibold text-[#0F172A]">Moliyaviy ko'rsatkichlar</h2>
+            </div>
+            <div class="grid sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-2.5">
+              <div class="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+                <div class="flex items-center gap-1.5 text-xs text-[#64748B]"><i data-lucide="file-text" class="w-3.5 h-3.5"></i> Shartnoma</div>
+                <div class="text-sm font-bold text-[#0F172A] mt-2">${fmtMoney(amount, c.currency)}</div>
+              </div>
+              <div class="p-3 rounded-lg bg-[#F0FDF4] border border-[#DCFCE7]">
+                <div class="flex items-center gap-1.5 text-xs text-[#15803D]"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Jami to'langan</div>
+                <div class="text-sm font-bold text-[#15803D] mt-2">${fmtMoney(paid, c.currency)}</div>
+              </div>
+              <div class="p-3 rounded-lg bg-[#FEF2F2] border border-[#FEE2E2]">
+                <div class="flex items-center gap-1.5 text-xs text-[#DC2626]"><i data-lucide="clock" class="w-3.5 h-3.5"></i> Qoldiq qarz</div>
+                <div class="text-sm font-bold ${debt > 0 ? 'text-[#DC2626]' : 'text-[#15803D]'} mt-2">${fmtMoney(debt, c.currency)}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-[#F1F5F9]">
+            <div class="flex items-center justify-between text-xs mb-2">
+              <span class="font-semibold text-[#0F172A]">To'lov holati</span>
+              <span class="font-semibold text-[#0F172A]">${pct.toFixed(1)}%</span>
+            </div>
+            <div class="w-full h-2.5 bg-[#E2E8F0] rounded-full overflow-hidden">
+              <div class="h-full bg-[#15803D] rounded-full transition-all" style="width:${pct.toFixed(1)}%"></div>
+            </div>
+            <div class="text-xs text-[#64748B] mt-1.5">${fmtMoney(paid, c.currency)} / ${fmtMoney(amount, c.currency)}</div>
+          </div>
+        </div>` : ''}
+      </div>
+
+      <!-- Primary Case Summary Strip -->
+      ${state.role !== 'accountant' ? `
+      <div class="crm-card p-5">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2">
+            <i data-lucide="info" class="w-4 h-4 text-[#142D50]"></i>
+            <h2 class="text-[15px] font-semibold text-[#0F172A]">Asosiy ish ma'lumotlari</h2>
+          </div>
+          ${canEdit('cases') ? `<button onclick="${primaryCase ? `openCaseModal('${primaryCase.id}')` : 'openCaseModal(null)'}" class="btn-primary py-1.5 px-3 text-xs"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> ${primaryCase ? 'Tahrirlash' : "Ish qo'shish"}</button>` : ''}
+        </div>
+        ${primaryCase ? `
+        <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 text-sm">
+          <div class="flex items-start gap-2.5">
+            <i data-lucide="landmark" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
+            <div><div class="text-xs text-[#64748B]">Sud turi</div><div class="font-semibold text-[#0F172A]">${esc(primaryCase.case_type)}</div></div>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <i data-lucide="gavel" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
+            <div><div class="text-xs text-[#64748B]">Sudya</div><div class="font-semibold text-[#0F172A]">${esc(primaryCase.judge_name || '—')}</div></div>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <i data-lucide="users" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
+            <div><div class="text-xs text-[#64748B]">Qarshi taraf</div><div class="font-semibold text-[#0F172A]">${esc(primaryCase.opponent_name || '—')}</div></div>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <i data-lucide="building-2" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
+            <div><div class="text-xs text-[#64748B]">Instansiya</div><div class="mt-0.5"><span class="pill pill-blue">${esc(primaryCase.stage_status)}</span></div></div>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <i data-lucide="lock" class="w-4 h-4 text-[#D97706] mt-0.5 shrink-0"></i>
+            <div><div class="text-xs text-[#64748B]">Sud kotibi (ichki)</div><div class="font-semibold text-[#0F172A]">${esc(primaryCase.court_secretary_name || '—')} ${esc(primaryCase.court_secretary_phone || '')}</div></div>
+          </div>
+        </div>` : `<div class="text-xs text-[#64748B]">Hozircha sud ishi kiritilmagan.</div>`}
+      </div>` : ''}
+
+      <!-- Recent Activity (Audit Log Preview) -->
+      ${state.role !== 'assistant' ? `
+      <div class="crm-card p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <i data-lucide="history" class="w-4 h-4 text-[#142D50]"></i>
+            <h2 class="text-[15px] font-semibold text-[#0F172A]">So'nggi harakatlar</h2>
+          </div>
+          <button onclick="switchTab('audit')" class="text-xs font-semibold text-[#2563EB] hover:underline inline-flex items-center gap-1">
+            Barchasini ko'rish <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        ${b.audit.length ? `
+          <div class="divide-y divide-[#F1F5F9]">
+            ${b.audit.slice(0, 4).map(l => {
+              const act = humanAuditAction(l.action);
+              const who = names[l.actor_id] || 'Tizim';
+              return `
+                <div class="py-2.5 flex flex-wrap items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${act.bg}">
+                      <i data-lucide="${act.icon}" class="w-4 h-4 ${act.fg}"></i>
+                    </div>
+                    <div class="min-w-0">
+                      <div class="text-[13.5px] font-semibold text-[#0F172A] truncate">${esc(humanAuditModule(l))} — ${act.label}</div>
+                      <div class="text-xs text-[#64748B] truncate">${esc(humanAuditDetail(l))}</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-4 text-xs text-[#64748B] shrink-0">
+                    <span>${fmtDateTime(l.created_at)}</span>
+                    <span class="font-medium text-[#0F172A]">${esc(who)}</span>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>` : `<div class="text-xs text-[#64748B] py-4 text-center">Harakatlar hali qayd etilmagan.</div>`}
+      </div>` : ''}
+    </div>`;
+}
+
+// ============================================================================
+// MODULE 2 — ISH TAFSILOTLARI
+// ============================================================================
+function renderCases(el, cases) {
+  el.innerHTML = `
+    <div class="crm-card overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-[#0F172A]">Ish tafsilotlari (1-ish, 2-ish...)</h2>
+          <p class="text-xs text-[#64748B] mt-0.5">Sud va tergov organlaridagi protsessual ishlar ro'yxati</p>
+        </div>
+        ${canEdit('cases') ? `<button onclick="openCaseModal(null)" class="btn-primary"><i data-lucide="plus" class="w-4 h-4"></i> Yangi ish</button>` : ''}
+      </div>
+      <div class="overflow-x-auto">
+        <table class="crm-table">
+          <thead>
+            <tr>
+              <th>№</th><th>Ish raqami</th><th>Sud / Organ</th><th>Turi</th><th>Sudya</th>
+              <th>Qarshi taraf</th><th>Instansiya</th>
+              <th class="bg-[#FFFBEB] text-[#B45309]">Ichki: Sud kotibi va strategiya</th>
+              <th class="text-right">Amallar</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${cases.length ? cases.map(cs => `
+              <tr>
+                <td><span class="pill pill-slate">${cs.case_index}-ish</span></td>
+                <td class="font-semibold text-[#0F172A] whitespace-nowrap">${esc(cs.case_number || '—')}</td>
+                <td>${esc(cs.court_name || '—')}</td>
+                <td>${esc(cs.case_type)}</td>
+                <td>${esc(cs.judge_name || '—')}</td>
+                <td>${esc(cs.opponent_name || '—')}</td>
+                <td><span class="pill pill-blue">${esc(cs.stage_status)}</span></td>
+                <td class="bg-[#FFFBEB]/50">
+                  <div class="text-xs text-[#0F172A]"><span class="text-[#64748B]">Kotib:</span> ${esc(cs.court_secretary_name || '—')} ${esc(cs.court_secretary_phone || '')}</div>
+                  <div class="text-xs text-[#B45309] mt-0.5"><span class="font-medium">Haraka:</span> ${esc(cs.next_action_internal || '—')}</div>
+                </td>
+                <td class="text-right whitespace-nowrap">
+                  ${canEdit('cases') ? `<button onclick="openCaseModal('${cs.id}')" class="text-xs font-semibold text-[#2563EB] hover:underline mr-3">Tahrir</button>` : ''}
+                  ${canDelete('cases') ? `<button onclick="deleteRow('crm_cases','${cs.id}')" class="text-xs font-semibold text-[#DC2626] hover:underline">O'chirish</button>` : ''}
+                </td>
+              </tr>`).join('') : `<tr><td colspan="9" class="text-center text-[#64748B] py-10">Hozircha ishlar kiritilmagan</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+// ============================================================================
+// MODULE 3 — SUD KUNLARI (List + Calendar Toggle)
+// ============================================================================
+function renderHearings(el, hearings, cases) {
+  const caseMap = Object.fromEntries(cases.map(c => [c.id, `${c.case_index}-ish ${c.case_number ? '• ' + c.case_number : ''}`]));
+  const isList = state.hearingViewMode === 'list';
+
+  el.innerHTML = `
+    <div class="crm-card overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold text-[#0F172A]">Sud (tergov) kunlari taqvimi</h2>
+          <p class="text-xs text-[#64748B] mt-0.5">Belgilangan majlislar, natijalar va keyingi sanalar</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="inline-flex rounded-lg border border-[#E2E8F0] p-0.5 bg-[#F8FAFC]">
+            <button onclick="state.hearingViewMode='list'; renderActiveTab(); renderIcons();"
+              class="px-2.5 py-1 rounded-md text-xs font-medium ${isList ? 'bg-white text-[#0F172A] shadow-sm' : 'text-[#64748B]'}">Ro'yxat</button>
+            <button onclick="state.hearingViewMode='calendar'; renderActiveTab(); renderIcons();"
+              class="px-2.5 py-1 rounded-md text-xs font-medium ${!isList ? 'bg-white text-[#0F172A] shadow-sm' : 'text-[#64748B]'}">Kartalar</button>
+          </div>
+          ${canEdit('hearings') ? `<button onclick="openHearingModal(null)" class="btn-primary"><i data-lucide="plus" class="w-4 h-4"></i> Majlis qo'shish</button>` : ''}
+        </div>
+      </div>
+
+      ${isList ? `
+      <div class="overflow-x-auto">
+        <table class="crm-table">
+          <thead>
+            <tr>
+              <th>Sana va vaqti</th><th>Tegishli ish</th><th>Tadbir turi</th><th>Sud / Zal / Zoom</th>
+              <th>Mas'ul</th><th>Natija</th><th>Keyingi majlis</th><th>Holati</th><th class="text-right">Amallar</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${hearings.length ? hearings.map(h => `
+              <tr>
+                <td class="font-semibold text-[#0F172A] whitespace-nowrap">${fmtDateTime(h.hearing_datetime)}</td>
+                <td class="whitespace-nowrap">${esc(caseMap[h.case_id] || '—')}</td>
+                <td>${esc(h.event_type)}</td>
+                <td class="text-[#475569]">${esc(h.location_or_link || '—')}</td>
+                <td>${esc(h.participant_name || '—')}</td>
+                <td class="text-[#475569]">${esc(h.result_summary || '—')}</td>
+                <td class="whitespace-nowrap text-[#64748B]">${fmtDateTime(h.next_hearing_datetime)}</td>
+                <td><span class="pill ${statusPillClass(h.status)}">${esc(h.status)}</span></td>
+                <td class="text-right whitespace-nowrap">
+                  ${canEdit('hearings') ? `<button onclick="openHearingModal('${h.id}')" class="text-xs font-semibold text-[#2563EB] hover:underline mr-3">Tahrir</button>` : ''}
+                  ${canDelete('hearings') ? `<button onclick="deleteRow('crm_hearings','${h.id}')" class="text-xs font-semibold text-[#DC2626] hover:underline">O'chirish</button>` : ''}
+                </td>
+              </tr>`).join('') : `<tr><td colspan="9" class="text-center text-[#64748B] py-10">Majlislar kiritilmagan</td></tr>`}
+          </tbody>
+        </table>
+      </div>` : `
+      <div class="p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        ${hearings.length ? hearings.map(h => `
+          <div class="p-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/60 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-[#2563EB] inline-flex items-center gap-1"><i data-lucide="calendar" class="w-3.5 h-3.5"></i> ${fmtDateTime(h.hearing_datetime)}</span>
+              <span class="pill ${statusPillClass(h.status)}">${esc(h.status)}</span>
+            </div>
+            <div class="font-semibold text-sm text-[#0F172A]">${esc(h.event_type)}</div>
+            <div class="text-xs text-[#64748B]">${esc(caseMap[h.case_id] || 'Ish tanlanmagan')}</div>
+            ${h.location_or_link ? `<div class="text-xs text-[#475569] flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-[#94A3B8]"></i> ${esc(h.location_or_link)}</div>` : ''}
+            ${h.participant_name ? `<div class="text-xs text-[#475569] flex items-center gap-1.5"><i data-lucide="user" class="w-3.5 h-3.5 text-[#94A3B8]"></i> ${esc(h.participant_name)}</div>` : ''}
+            ${h.result_summary ? `<div class="text-xs text-[#0F172A] pt-1 border-t border-[#E2E8F0]">${esc(h.result_summary)}</div>` : ''}
+          </div>`).join('') : `<div class="col-span-full text-center text-xs text-[#64748B] py-8">Majlislar kiritilmagan</div>`}
+      </div>`}
+    </div>`;
+}
+
+// ============================================================================
+// MODULES 4, 5, 7 — DOCUMENTS
+// ============================================================================
+function deadlineBadge(d) {
+  if (!d.deadline_date) return '';
+  const open = (d.doc_category === 'prepared' && (!d.result_status || d.result_status === 'Kutilmoqda')) ||
+               (d.doc_category === 'incoming' && (!d.incoming_status || ['Yangi', 'Ijroda'].includes(d.incoming_status)));
+  if (!open) return `<span class="text-[#64748B]">${fmtDate(d.deadline_date)}</span>`;
+  const diff = Math.ceil((new Date(d.deadline_date) - new Date().setHours(0,0,0,0)) / 86400000);
+  if (diff < 0) return `<span class="pill pill-red">${fmtDate(d.deadline_date)} (O'tgan)</span>`;
+  if (diff <= 1) return `<span class="pill pill-red">${fmtDate(d.deadline_date)} (${diff} kun)</span>`;
+  if (diff <= 3) return `<span class="pill pill-amber">${fmtDate(d.deadline_date)} (${diff} kun)</span>`;
+  return `<span>${fmtDate(d.deadline_date)}</span>`;
+}
+
+function renderDocs(el, cat, docs) {
+  const meta = {
+    prepared: { title: 'Tayyorlangan hujjatlar', sub: 'Advokat tomonidan yozilgan va yuborilgan murojaatlar, so‘rovlar va da‘vo arizalari' },
+    submitted: { title: 'Taqdim etilgan hujjatlar (Opis)', sub: 'Mijoz tomonidan topshirilgan hujjatlar, asl nusxa va qaytarish nazorati' },
+    incoming: { title: 'Sud / Organ hujjatlari', sub: 'Sud ajrimlari, qarorlar va davlat organlaridan kelgan rasmiy xatlar' },
+  }[cat];
+
+  el.innerHTML = `
+    <div class="crm-card overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-[#0F172A]">${meta.title}</h2>
+          <p class="text-xs text-[#64748B] mt-0.5">${meta.sub}</p>
+        </div>
+        ${canEdit(cat) ? `<button onclick="openDocModal('${cat}', null)" class="btn-primary"><i data-lucide="upload" class="w-3.5 h-3.5"></i> Hujjat qo'shish</button>` : ''}
+      </div>
+      <div class="overflow-x-auto">
+        <table class="crm-table">
+          <thead>
+            <tr>
+              <th>Hujjat nomi</th>
+              <th>${cat === 'prepared' ? 'Kimga / Usul' : cat === 'submitted' ? 'Nusxa turi / Qaytarilgan' : 'Kimdan / Harakat'}</th>
+              <th>№ / Sana</th>
+              <th>${cat === 'submitted' ? 'Tasdiqlash' : 'Muddat (Deadline)'}</th>
+              <th>Holati</th>
+              <th>Fayl</th>
+              <th class="text-right">Amallar</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${docs.length ? docs.map(d => `
+              <tr>
+                <td>
+                  <div class="flex items-start gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0 mt-0.5">
+                      <i data-lucide="${fileIconName(d.file_name)}" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                      <div class="font-semibold text-[#0F172A]">${esc(d.title)}</div>
+                      ${d.summary ? `<div class="text-xs text-[#64748B] mt-0.5">${esc(d.summary)}</div>` : ''}
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  ${cat === 'prepared'
+                    ? `<div class="font-medium text-[#0F172A]">${esc(d.recipient || '—')}</div><div class="text-xs text-[#64748B]">${esc(d.delivery_method || '')}</div>`
+                    : cat === 'submitted'
+                    ? `<div class="font-medium text-[#0F172A]">${esc(d.copy_type || '—')}</div><div class="text-xs text-[#64748B]">Qaytarilgan: ${fmtDate(d.return_date)}</div>`
+                    : `<div class="font-medium text-[#0F172A]">${esc(d.sender || '—')}</div><div class="text-xs text-[#64748B]">${esc(d.required_action || '')}</div>`}
+                </td>
+                <td class="whitespace-nowrap">
+                  <div class="font-medium text-[#0F172A]">${esc(d.doc_number || '—')}</div>
+                  <div class="text-xs text-[#64748B]">${fmtDate(d.doc_date || d.received_date)}</div>
+                </td>
+                <td class="whitespace-nowrap">
+                  ${cat === 'submitted'
+                    ? (d.staff_confirmed
+                        ? '<span class="pill pill-green">Tasdiqlangan</span>'
+                        : `<button onclick="confirmOpisDoc('${d.id}')" class="btn-success py-1 px-2.5 text-xs"><i data-lucide="check" class="w-3.5 h-3.5"></i> Tasdiqlash</button>`)
+                    : (deadlineBadge(d) || '—')}
+                </td>
+                <td>
+                  ${(d.result_status || d.incoming_status)
+                    ? `<span class="pill ${statusPillClass(d.result_status || d.incoming_status)}">${esc(d.result_status || d.incoming_status)}</span>`
+                    : (d.submitted_by_client ? '<span class="pill pill-blue">Mijoz yukladi</span>' : '—')}
+                </td>
+                <td>
+                  ${d.file_path
+                    ? `<button onclick="previewStorageFile('${esc(d.file_path)}','${esc(d.file_name)}')" class="btn-secondary py-1 px-2.5 text-xs text-[#2563EB] border-[#DBEAFE] hover:bg-[#EFF6FF]"><i data-lucide="eye" class="w-3.5 h-3.5"></i> Ko'rish</button>`
+                    : '<span class="text-[#94A3B8]">—</span>'}
+                </td>
+                <td class="text-right whitespace-nowrap">
+                  ${canEdit(cat) ? `<button onclick="openDocModal('${cat}','${d.id}')" class="text-xs font-semibold text-[#2563EB] hover:underline mr-3">Tahrir</button>` : ''}
+                  ${canDelete(cat) ? `<button onclick="deleteRow('crm_documents','${d.id}')" class="text-xs font-semibold text-[#DC2626] hover:underline">O'chirish</button>` : ''}
+                </td>
+              </tr>`).join('') : `<tr><td colspan="7" class="text-center text-[#64748B] py-10">Ushbu bo'limda hali hujjatlar yo'q</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+// ============================================================================
+// MODULE 6 — REKVIZITLAR
+// ============================================================================
+function renderParties(el, parties) {
+  el.innerHTML = `
+    <div class="crm-card overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-[#0F172A]">Rekvizitlar va aloqa ma'lumotlari</h2>
+          <p class="text-xs text-[#64748B] mt-0.5">Ish ishtirokchilarining shaxsiy, manzil va bank rekvizitlari</p>
+        </div>
+        ${canEdit('parties') ? `<button onclick="openPartyModal(null)" class="btn-primary"><i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Ishtirokchi qo'shish</button>` : ''}
+      </div>
+      <div class="overflow-x-auto">
+        <table class="crm-table">
+          <thead>
+            <tr>
+              <th>Subyekt</th><th>Status</th><th>Pasport / STIR</th><th>JSHSHIR</th>
+              <th>Telefon va manzil</th><th>Bank rekvizitlari</th><th class="text-right">Amallar</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${parties.length ? parties.map(p => `
+              <tr>
+                <td class="font-semibold text-[#0F172A]">${esc(p.subject_name)}</td>
+                <td><span class="pill pill-blue">${esc(p.party_status)}</span></td>
+                <td class="font-mono text-xs">${esc(p.passport_or_stir || '—')}</td>
+                <td class="font-mono text-xs">${esc(p.pinfl || '—')}</td>
+                <td>
+                  <div class="font-medium text-[#0F172A]">${esc(p.phone || '—')}</div>
+                  ${p.address ? `<div class="text-xs text-[#64748B]">${esc(p.address)}</div>` : ''}
+                </td>
+                <td class="text-xs text-[#475569]">${esc(p.bank_details || '—')}</td>
+                <td class="text-right whitespace-nowrap">
+                  ${canEdit('parties') ? `<button onclick="openPartyModal('${p.id}')" class="text-xs font-semibold text-[#2563EB] hover:underline mr-3">Tahrir</button>` : ''}
+                  ${canDelete('parties') ? `<button onclick="deleteRow('crm_parties','${p.id}')" class="text-xs font-semibold text-[#DC2626] hover:underline">O'chirish</button>` : ''}
+                </td>
+              </tr>`).join('') : `<tr><td colspan="7" class="text-center text-[#64748B] py-10">Rekvizitlar hali kiritilmagan</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+// ============================================================================
+// MODULES 8 & 9 — MOLIYA: KIRIM (GREEN) & CHIQIM (RED)
+// ============================================================================
+function renderTransactions(el, txType, list, c) {
+  const isIncome = txType === 'income';
+  const sum = list.reduce((acc, t) => acc + Number(t.amount || 0), 0);
+
+  el.innerHTML = `
+    <div class="space-y-4">
+      <div class="grid sm:grid-cols-3 gap-4">
+        <div class="crm-card p-4 ${isIncome ? 'bg-[#F0FDF4]/70 border-[#DCFCE7]' : 'bg-[#FEF2F2]/70 border-[#FEE2E2]'}">
+          <div class="text-xs font-medium ${isIncome ? 'text-[#15803D]' : 'text-[#DC2626]'}">${isIncome ? "Jami kirim (To'lovlar)" : 'Jami chiqim (Xarajatlar)'}</div>
+          <div class="text-xl font-bold ${isIncome ? 'text-[#15803D]' : 'text-[#DC2626]'} mt-1">${fmtMoney(sum, c.currency)}</div>
+        </div>
+        <div class="crm-card p-4">
+          <div class="text-xs font-medium text-[#64748B]">Operatsiyalar soni</div>
+          <div class="text-xl font-bold text-[#0F172A] mt-1">${list.length} ta</div>
+        </div>
+        <div class="crm-card p-4">
+          <div class="text-xs font-medium text-[#64748B]">Shartnoma qoldig'i</div>
+          <div class="text-xl font-bold ${Number(c.remaining_debt) > 0 ? 'text-[#DC2626]' : 'text-[#15803D]'} mt-1">${fmtMoney(c.remaining_debt, c.currency)}</div>
+        </div>
+      </div>
+
+      <div class="crm-card overflow-hidden">
+        <div class="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-semibold text-[#0F172A]">${isIncome ? "Moliya: Kirim (Mijoz to'lovlari)" : 'Moliya: Chiqim (Ish xarajatlari)'}</h2>
+            <p class="text-xs text-[#64748B] mt-0.5">${isIncome ? "Shartnoma bo'yicha qabul qilingan barcha to'lovlar tarixi" : "Davlat boji, pochta, ekspertiza va boshqa xarajatlar"}</p>
+          </div>
+          ${canEdit(txType) ? `<button onclick="openTxModal('${txType}', null)" class="${isIncome ? 'btn-success' : 'btn-primary'}"><i data-lucide="plus" class="w-4 h-4"></i> ${isIncome ? "To'lov qo'shish" : "Xarajat qo'shish"}</button>` : ''}
+        </div>
+        <div class="overflow-x-auto">
+          <table class="crm-table">
+            <thead>
+              <tr>
+                <th>Summa</th><th>Sana</th><th>To'lov usuli</th>
+                ${!isIncome ? '<th>Xarajat turi</th><th>Kimning hisobidan</th>' : ''}
+                <th>Izoh</th><th>Chek / Kvitansiya</th><th class="text-right">Amallar</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.length ? list.map(t => `
+                <tr>
+                  <td class="font-bold whitespace-nowrap ${isIncome ? 'text-[#15803D]' : 'text-[#DC2626]'}">${isIncome ? '+' : '-'}${fmtMoney(t.amount, t.currency)}</td>
+                  <td class="whitespace-nowrap">${fmtDate(t.tx_date)}</td>
+                  <td>${esc(t.payment_method || '—')}</td>
+                  ${!isIncome ? `<td>${esc(t.expense_category || '—')}</td><td><span class="pill ${t.paid_by === 'client' ? 'pill-blue' : 'pill-amber'}">${t.paid_by === 'client' ? 'Mijoz hisobidan' : 'Firma hisobidan'}</span></td>` : ''}
+                  <td class="text-[#475569]">${esc(t.note || '—')}</td>
+                  <td>${t.receipt_file_path ? `<button onclick="previewStorageFile('${esc(t.receipt_file_path)}','${esc(t.receipt_file_name)}')" class="btn-secondary py-1 px-2.5 text-xs text-[#2563EB]"><i data-lucide="receipt" class="w-3.5 h-3.5"></i> Ko'rish</button>` : '<span class="text-[#94A3B8]">—</span>'}</td>
+                  <td class="text-right whitespace-nowrap">
+                    ${canEdit(txType) ? `<button onclick="openTxModal('${txType}','${t.id}')" class="text-xs font-semibold text-[#2563EB] hover:underline mr-3">Tahrir</button>` : ''}
+                    ${canDelete(txType) ? `<button onclick="deleteRow('crm_transactions','${t.id}')" class="text-xs font-semibold text-[#DC2626] hover:underline">O'chirish</button>` : ''}
+                  </td>
+                </tr>`).join('') : `<tr><td colspan="8" class="text-center text-[#64748B] py-10">Yozuvlar hali kiritilmagan</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ============================================================================
+// AUDIT LOG (Human-Friendly Uzbek Labels + Real Staff Names)
+// ============================================================================
+function humanAuditModule(l) {
+  const row = l.new_data || l.old_data || {};
+  switch (l.table_name) {
+    case 'crm_contracts': return "Umumiy ma'lumot (Shartnoma)";
+    case 'crm_cases': return 'Ish tafsilotlari';
+    case 'crm_hearings': return 'Sud (tergov) kunlari';
+    case 'crm_documents':
+      if (row.doc_category === 'submitted') return 'Taqdim etilgan (Opis)';
+      if (row.doc_category === 'incoming') return 'Sud / Organ hujjati';
+      return 'Tayyorlangan hujjat';
+    case 'crm_parties': return 'Rekvizitlar';
+    case 'crm_transactions':
+      return row.tx_type === 'expense' ? 'Moliya: Chiqim' : 'Moliya: Kirim';
+    default: return l.table_name;
+  }
+}
+
+function humanAuditAction(action) {
+  if (action === 'INSERT') return { label: "Qo'shildi", cls: 'pill-green', icon: 'plus-circle', bg: 'bg-[#F0FDF4]', fg: 'text-[#15803D]' };
+  if (action === 'UPDATE') return { label: 'Tahrirlandi', cls: 'pill-blue', icon: 'pencil', bg: 'bg-[#EFF6FF]', fg: 'text-[#2563EB]' };
+  if (action === 'DELETE') return { label: "O'chirildi", cls: 'pill-red', icon: 'trash-2', bg: 'bg-[#FEF2F2]', fg: 'text-[#DC2626]' };
+  return { label: action, cls: 'pill-slate', icon: 'activity', bg: 'bg-[#F1F5F9]', fg: 'text-[#475569]' };
+}
+
+function humanAuditDetail(l) {
+  const r = l.new_data || l.old_data || {};
+  if (l.table_name === 'crm_contracts') return [r.case_code, r.client_name, r.status].filter(Boolean).join(' • ') || 'Shartnoma pasporti';
+  if (l.table_name === 'crm_cases') return [`${r.case_index || 1}-ish`, r.case_type, r.case_number, r.court_name].filter(Boolean).join(' • ');
+  if (l.table_name === 'crm_hearings') return [r.event_type, fmtDateTime(r.hearing_datetime), r.location_or_link].filter(Boolean).join(' • ');
+  if (l.table_name === 'crm_documents') return [r.title, r.file_name || ''].filter(Boolean).join(' • ');
+  if (l.table_name === 'crm_parties') return [r.subject_name, r.party_status].filter(Boolean).join(' • ');
+  if (l.table_name === 'crm_transactions') return [fmtMoney(r.amount, r.currency), r.expense_category || r.payment_method].filter(Boolean).join(' • ');
+  return '—';
+}
+
+function renderAudit(el, logs) {
+  const names = state.bundle?.actorNames || {};
+  el.innerHTML = `
+    <div class="crm-card overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#E2E8F0]">
+        <h2 class="text-base font-semibold text-[#0F172A]">Harakatlar tarixi (Audit Log)</h2>
+        <p class="text-xs text-[#64748B] mt-0.5">Ushbu ish jildida kim, qachon va qaysi bo'limda o'zgarish kiritgani avtomatik qayd etiladi.</p>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="crm-table">
+          <thead>
+            <tr><th>Vaqt</th><th>Bo'lim</th><th>Amal</th><th>Tafsilot</th><th>Xodim</th></tr>
+          </thead>
+          <tbody>
+            ${logs.length ? logs.map(l => {
+              const act = humanAuditAction(l.action);
+              const who = names[l.actor_id] || (l.actor_id ? l.actor_id.slice(0, 8) : 'Tizim');
+              return `<tr>
+                <td class="whitespace-nowrap text-[#64748B]">${fmtDateTime(l.created_at)}</td>
+                <td class="font-semibold text-[#0F172A]">${esc(humanAuditModule(l))}</td>
+                <td><span class="pill ${act.cls}">${act.label}</span></td>
+                <td class="text-[#475569]">${esc(humanAuditDetail(l))}</td>
+                <td class="font-medium text-[#0F172A] whitespace-nowrap">${esc(who)}</td>
+              </tr>`;
+            }).join('') : `<tr><td colspan="5" class="text-center text-[#64748B] py-10">Harakatlar hali yo'q</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+// ============================================================================
+// CRUD MODALS, STORAGE UPLOAD & FILE PREVIEW (100% Preserved)
+// ============================================================================
+function openModal(title, html) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = html;
+  document.getElementById('modalBackdrop').classList.remove('hidden');
+  renderIcons();
+}
+function closeModal() { document.getElementById('modalBackdrop').classList.add('hidden'); }
+function closePreview() {
+  document.getElementById('previewBackdrop').classList.add('hidden');
+  document.getElementById('previewBody').innerHTML = '';
+}
+
+async function uploadToStorage(contractId, category, fileInputId) {
+  const inp = document.getElementById(fileInputId);
+  if (!inp || !inp.files || !inp.files.length) return null;
+  const f = inp.files[0];
+  const safeName = f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `${contractId}/${category}/${Date.now()}_${safeName}`;
+  const { error } = await sb.storage.from(STORAGE_BUCKET).upload(path, f, { upsert: true });
+  if (error) { alert('Fayl yuklash xatoligi: ' + error.message); return null; }
+  return { path, fileName: f.name, size: f.size, mime: f.type || '' };
+}
+
+async function previewStorageFile(path, name) {
+  const { data, error } = await sb.storage.from(STORAGE_BUCKET).createSignedUrl(path, 300);
+  if (error || !data?.signedUrl) { alert('Faylni ochishda xatolik: ' + (error?.message || '')); return; }
+  const url = data.signedUrl;
+  document.getElementById('previewTitle').textContent = name || path.split('/').pop();
+  document.getElementById('previewDownloadLink').href = url;
+  const lower = (name || path).toLowerCase();
+  const body = document.getElementById('previewBody');
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png') || lower.endsWith('.webp')) {
+    body.innerHTML = `<img src="${url}" class="max-h-full max-w-full object-contain p-4" />`;
+  } else if (lower.endsWith('.pdf')) {
+    body.innerHTML = `<iframe src="${url}" class="w-full h-full border-0"></iframe>`;
+  } else {
+    body.innerHTML = `<div class="p-8 text-center"><div class="text-sm font-semibold text-[#0F172A] mb-3">${esc(name)}</div><a href="${url}" target="_blank" class="btn-primary">Faylni yuklab olish</a></div>`;
+  }
+  document.getElementById('previewBackdrop').classList.remove('hidden');
+  renderIcons();
+}
+
+async function deleteRow(table, id) {
+  if (!confirm("Rostdan ham o'chirmoqchimisiz?")) return;
+  const { error } = await sb.from(table).delete().eq('id', id);
+  if (error) return alert('Xatolik: ' + error.message);
+  await refreshActiveBundle();
+}
+
+async function confirmOpisDoc(docId) {
+  const { error } = await sb.from('crm_documents').update({ staff_confirmed: true }).eq('id', docId);
+  if (error) return alert('Xatolik: ' + error.message);
+  await refreshActiveBundle();
+}
+
+function openAlertsModal() {
+  openModal('Protsessual muddatlar (3 kun / 1 kun ogohlantirish)', state.alerts.length ? `
+    <div class="space-y-2.5">
+      ${state.alerts.map(a => `
+        <div class="p-3.5 rounded-lg border flex items-center justify-between gap-3 ${a.alert_level === 'yellow' ? 'bg-[#FFFBEB] border-[#FDE68A]' : 'bg-[#FEF2F2] border-[#FECACA]'}">
+          <div>
+            <div class="font-semibold text-sm text-[#0F172A]">${esc(a.title)} ${a.doc_number ? `(${esc(a.doc_number)})` : ''}</div>
+            <div class="text-xs text-[#64748B] mt-0.5">Muddat: ${fmtDate(a.deadline_date)} • <b class="${a.alert_level === 'yellow' ? 'text-[#B45309]' : 'text-[#DC2626]'}">${a.days_remaining < 0 ? "Muddati o'tgan" : a.days_remaining + ' kun qoldi'}</b></div>
+          </div>
+          <button onclick="closeModal(); openContractFromAnywhere('${a.contract_id}','${a.doc_category || 'overview'}');" class="btn-secondary py-1.5 text-xs">Ochish</button>
+        </div>`).join('')}
+    </div>` : `<div class="text-center text-sm text-[#64748B] py-8">Hozircha shoshilinch muddatlar yo'q.</div>`);
+}
+
+function openContractModal(id) {
+  const c = id ? state.contracts.find(x => x.id === id) : {};
+  openModal(id ? 'Shartnomani tahrirlash' : 'Yangi mijoz ish jildi', `
+    <form onsubmit="saveContract(event, '${id || ''}')" class="space-y-3.5 text-xs">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div><label class="font-medium text-[#475569]">Ishonch bildiruvchi *</label><input id="f_client_name" required value="${esc(c.client_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Shartnoma №</label><input id="f_contract_number" value="${esc(c.contract_number || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Tuzilgan sana</label><input id="f_contract_date" type="date" value="${esc(c.contract_date || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Yakunlash muddati</label><input id="f_deadline_date" type="date" value="${esc(c.deadline_date || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Holati</label><select id="f_status" class="crm-input mt-1">${optionsHtml(CATALOGS.contractStatuses, c.status || 'Jarayonda')}</select></div>
+        <div class="flex gap-2">
+          <div class="flex-1"><label class="font-medium text-[#475569]">Shartnoma summasi</label><input id="f_amount" type="number" value="${esc(c.contract_amount || 0)}" class="crm-input mt-1" /></div>
+          <div class="w-24"><label class="font-medium text-[#475569]">Valyuta</label><select id="f_currency" class="crm-input mt-1">${optionsHtml(CATALOGS.currencies, c.currency || 'UZS')}</select></div>
+        </div>
+        <div><label class="font-medium text-[#475569]">Order №</label><input id="f_order_number" value="${esc(c.order_number || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Order sanasi</label><input id="f_order_date" type="date" value="${esc(c.order_date || '')}" class="crm-input mt-1" /></div>
+      </div>
+      <div><label class="font-medium text-[#475569]">Order PDF fayli</label><input id="f_order_file" type="file" accept=".pdf,.jpg,.jpeg,.png" class="crm-input mt-1" /></div>
+      <div><label class="font-medium text-[#475569]">Nizo haqida</label><textarea id="f_dispute_summary" rows="3" class="crm-input mt-1">${esc(c.dispute_summary || '')}</textarea></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
+        <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
+        <button type="submit" class="btn-primary">Saqlash</button>
+      </div>
+    </form>`);
+}
+
+async function saveContract(e, id) {
+  e.preventDefault();
+  const payload = {
+    client_name: document.getElementById('f_client_name').value.trim(),
+    contract_number: document.getElementById('f_contract_number').value.trim(),
+    contract_date: document.getElementById('f_contract_date').value || null,
+    deadline_date: document.getElementById('f_deadline_date').value || null,
+    status: document.getElementById('f_status').value,
+    contract_amount: Number(document.getElementById('f_amount').value || 0),
+    currency: document.getElementById('f_currency').value,
+    order_number: document.getElementById('f_order_number').value.trim(),
+    order_date: document.getElementById('f_order_date').value || null,
+    dispute_summary: document.getElementById('f_dispute_summary').value.trim(),
+  };
+  let targetId = id;
+  if (!id) {
+    payload.advocate_id = state.user.id;
+    payload.created_by = state.user.id;
+    payload.start_date = new Date().toISOString().slice(0, 10);
+    const { data, error } = await sb.from('crm_contracts').insert(payload).select().single();
+    if (error) return alert('Xatolik: ' + error.message);
+    targetId = data.id;
+  } else {
+    const { error } = await sb.from('crm_contracts').update(payload).eq('id', id);
+    if (error) return alert('Xatolik: ' + error.message);
+  }
+  const uploaded = await uploadToStorage(targetId, 'order', 'f_order_file');
+  if (uploaded) {
+    await sb.from('crm_contracts').update({ order_file_name: uploaded.fileName, order_file_path: uploaded.path }).eq('id', targetId);
+  }
+  closeModal();
+  await loadContracts();
+  await selectContract(targetId);
+}
+
+function openCaseModal(id) {
+  const cs = id ? state.bundle.cases.find(x => x.id === id) : { case_index: state.bundle.cases.length + 1 };
+  openModal(id ? `${cs.case_index}-ish tahrirlash` : `Yangi ish (${cs.case_index}-ish)`, `
+    <form onsubmit="saveCase(event, '${id || ''}', ${cs.case_index})" class="space-y-3.5 text-xs">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div><label class="font-medium text-[#475569]">Ish raqami</label><input id="c_num" value="${esc(cs.case_number || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Sud / Organ nomi</label><input id="c_court" value="${esc(cs.court_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Ish turi</label><select id="c_type" class="crm-input mt-1">${optionsHtml(CATALOGS.caseTypes, cs.case_type || 'Fuqarolik')}</select></div>
+        <div><label class="font-medium text-[#475569]">Instansiya</label><select id="c_stage" class="crm-input mt-1">${optionsHtml(CATALOGS.stageStatuses, cs.stage_status || '1-instansiya')}</select></div>
+        <div><label class="font-medium text-[#475569]">Sudya / Tergovchi</label><input id="c_judge" value="${esc(cs.judge_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Qarshi taraf</label><input id="c_opp" value="${esc(cs.opponent_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Prokuror / Qo'shimcha</label><input id="c_pros" value="${esc(cs.prosecutor_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Ijrochi</label><input id="c_assignee" value="${esc(cs.assignee_name || state.profile.full_name || '')}" class="crm-input mt-1" /></div>
+      </div>
+      <div><label class="font-medium text-[#475569]">Ish mazmuni</label><textarea id="c_summary" rows="2" class="crm-input mt-1">${esc(cs.case_summary || '')}</textarea></div>
+      <div class="p-3.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] space-y-2.5">
+        <div class="font-semibold text-[#B45309] flex items-center gap-1.5"><i data-lucide="lock" class="w-3.5 h-3.5"></i> Ichki maydonlar (mijozga ko'rinmaydi)</div>
+        <div class="grid sm:grid-cols-2 gap-2.5">
+          <input id="c_sec_name" placeholder="Sud kotibi F.I.Sh." value="${esc(cs.court_secretary_name || '')}" class="crm-input" />
+          <input id="c_sec_phone" placeholder="Sud kotibi telefoni" value="${esc(cs.court_secretary_phone || '')}" class="crm-input" />
+        </div>
+        <textarea id="c_next" rows="2" placeholder="Keyingi harakat (ichki strategiya)" class="crm-input">${esc(cs.next_action_internal || '')}</textarea>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
+        <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
+        <button type="submit" class="btn-primary">Saqlash</button>
+      </div>
+    </form>`);
+}
+
+async function saveCase(e, id, idx) {
+  e.preventDefault();
+  const payload = {
+    contract_id: state.activeContractId,
+    case_index: idx,
+    case_number: document.getElementById('c_num').value.trim(),
+    court_name: document.getElementById('c_court').value.trim(),
+    case_type: document.getElementById('c_type').value,
+    stage_status: document.getElementById('c_stage').value,
+    judge_name: document.getElementById('c_judge').value.trim(),
+    opponent_name: document.getElementById('c_opp').value.trim(),
+    prosecutor_name: document.getElementById('c_pros').value.trim(),
+    assignee_name: document.getElementById('c_assignee').value.trim(),
+    case_summary: document.getElementById('c_summary').value.trim(),
+    court_secretary_name: document.getElementById('c_sec_name').value.trim(),
+    court_secretary_phone: document.getElementById('c_sec_phone').value.trim(),
+    next_action_internal: document.getElementById('c_next').value.trim(),
+  };
+  const res = id ? await sb.from('crm_cases').update(payload).eq('id', id) : await sb.from('crm_cases').insert(payload);
+  if (res.error) return alert('Xatolik: ' + res.error.message);
+  closeModal();
+  await refreshActiveBundle();
+}
+
+function openHearingModal(id) {
+  const h = id ? state.bundle.hearings.find(x => x.id === id) : {};
+  const toLocalInp = v => v ? new Date(new Date(v) - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+  const caseOpts = `<option value="">— Tanlanmagan —</option>` + state.bundle.cases.map(c => `<option value="${c.id}" ${c.id === h.case_id ? 'selected' : ''}>${c.case_index}-ish (${esc(c.case_number || c.case_type)})</option>`).join('');
+  openModal(id ? 'Majlisni tahrirlash' : 'Yangi sud / tergov sanasi', `
+    <form onsubmit="saveHearing(event, '${id || ''}')" class="space-y-3.5 text-xs">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div><label class="font-medium text-[#475569]">Tegishli ish</label><select id="h_case" class="crm-input mt-1">${caseOpts}</select></div>
+        <div><label class="font-medium text-[#475569]">Sana va vaqti *</label><input id="h_dt" type="datetime-local" required value="${toLocalInp(h.hearing_datetime)}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Tadbir turi</label><select id="h_type" class="crm-input mt-1">${optionsHtml(CATALOGS.hearingEventTypes, h.event_type || 'Asosiy sud majlisi')}</select></div>
+        <div><label class="font-medium text-[#475569]">Holati</label><select id="h_status" class="crm-input mt-1">${optionsHtml(CATALOGS.hearingStatuses, h.status || 'Rejalashtirilgan')}</select></div>
+        <div><label class="font-medium text-[#475569]">Sud / Zal / Zoom</label><input id="h_loc" value="${esc(h.location_or_link || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Ishtirok etuvchi mas'ul</label><input id="h_part" value="${esc(h.participant_name || state.profile.full_name || '')}" class="crm-input mt-1" /></div>
+      </div>
+      <div><label class="font-medium text-[#475569]">Natija / Qisqacha bayon</label><textarea id="h_res" rows="2" class="crm-input mt-1">${esc(h.result_summary || '')}</textarea></div>
+      <div><label class="font-medium text-[#475569]">Keyingi majlis sanasi (ixtiyoriy)</label><input id="h_next" type="datetime-local" value="${toLocalInp(h.next_hearing_datetime)}" class="crm-input mt-1" /></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
+        <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
+        <button type="submit" class="btn-primary">Saqlash</button>
+      </div>
+    </form>`);
+}
+
+async function saveHearing(e, id) {
+  e.preventDefault();
+  const nextVal = document.getElementById('h_next').value;
+  const payload = {
+    contract_id: state.activeContractId,
+    case_id: document.getElementById('h_case').value || null,
+    hearing_datetime: new Date(document.getElementById('h_dt').value).toISOString(),
+    event_type: document.getElementById('h_type').value,
+    status: document.getElementById('h_status').value,
+    location_or_link: document.getElementById('h_loc').value.trim(),
+    participant_name: document.getElementById('h_part').value.trim(),
+    result_summary: document.getElementById('h_res').value.trim(),
+    next_hearing_datetime: nextVal ? new Date(nextVal).toISOString() : null,
+  };
+  const res = id ? await sb.from('crm_hearings').update(payload).eq('id', id) : await sb.from('crm_hearings').insert(payload);
+  if (res.error) return alert('Xatolik: ' + res.error.message);
+  if (nextVal && confirm("Keyingi majlis sanasi uchun avtomatik yangi qator yaratilsinmi?")) {
+    await sb.from('crm_hearings').insert({
+      contract_id: state.activeContractId,
+      case_id: payload.case_id,
+      hearing_datetime: payload.next_hearing_datetime,
+      event_type: payload.event_type,
+      status: 'Rejalashtirilgan',
+      location_or_link: payload.location_or_link,
+      participant_name: payload.participant_name,
+    });
+  }
+  closeModal();
+  await refreshActiveBundle();
+}
+
+function openDocModal(cat, id) {
+  const d = id ? state.bundle.documents.find(x => x.id === id) : {};
+  openModal(id ? 'Hujjatni tahrirlash' : 'Yangi hujjat yuklash', `
+    <form onsubmit="saveDoc(event, '${cat}', '${id || ''}')" class="space-y-3.5 text-xs">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div class="sm:col-span-2"><label class="font-medium text-[#475569]">Hujjat nomi / turi *</label><input id="d_title" required value="${esc(d.title || '')}" class="crm-input mt-1" /></div>
+        ${cat === 'prepared' ? `
+          <div><label class="font-medium text-[#475569]">Kimga</label><input id="d_recip" value="${esc(d.recipient || '')}" class="crm-input mt-1" /></div>
+          <div><label class="font-medium text-[#475569]">Chiqish ID №</label><input id="d_num" value="${esc(d.doc_number || '')}" class="crm-input mt-1" /></div>
+          <div><label class="font-medium text-[#475569]">Yuborish usuli</label><select id="d_deliv" class="crm-input mt-1">${optionsHtml(CATALOGS.deliveryMethods, d.delivery_method || 'E-sud')}</select></div>
+          <div><label class="font-medium text-[#475569]">Natija holati</label><select id="d_res_st" class="crm-input mt-1">${optionsHtml(CATALOGS.preparedResultStatuses, d.result_status || 'Kutilmoqda')}</select></div>
+          <div><label class="font-medium text-[#475569]">Tayyorlangan sana</label><input id="d_date" type="date" value="${esc(d.doc_date || '')}" class="crm-input mt-1" /></div>
+          <div><label class="font-medium text-[#475569]">Javob muddati (Deadline)</label><input id="d_dl" type="date" value="${esc(d.deadline_date || '')}" class="crm-input mt-1" /></div>
+        ` : cat === 'submitted' ? `
+          <div><label class="font-medium text-[#475569]">Nusxa turi</label><select id="d_copy" class="crm-input mt-1">${optionsHtml(CATALOGS.copyTypes, d.copy_type || 'Asl nusxa')}</select></div>
+          <div><label class="font-medium text-[#475569]">Ahamiyati</label><input id="d_imp" value="${esc(d.importance || '')}" class="crm-input mt-1" /></div>
+          <div><label class="font-medium text-[#475569]">Qabul qilingan sana</label><input id="d_rec" type="date" value="${esc(d.received_date || '')}" class="crm-input mt-1" /></div>
+          <div><label class="font-medium text-[#475569]">Qaytarilgan sana</label><input id="d_ret" type="date" value="${esc(d.return_date || '')}" class="crm-input mt-1" /></div>
+        ` : `
+          <div><label class="font-medium text-[#475569]">Kimdan (Sud / Organ)</label><input id="d_sender" value="${esc(d.sender || '')}" class="crm-input mt-1" /></div>
+          <div><label class="font-medium text-[#475569]">Hujjat №</label><input id="d_num" value="${esc(d.doc_number || '')}" class="crm-input mt-1" /></div>
+          <div><label class="font-medium text-[#475569]">Bajarish lozim (Harakat)</label><input id="d_act" value="${esc(d.required_action || '')}" class="crm-input mt-1" /></div>
+          <div><label class="font-medium text-[#475569]">Holati</label><select id="d_inc_st" class="crm-input mt-1">${optionsHtml(CATALOGS.incomingStatuses, d.incoming_status || 'Yangi')}</select></div>
+          <div><label class="font-medium text-[#475569]">Kirish sanasi</label><input id="d_rec" type="date" value="${esc(d.received_date || '')}" class="crm-input mt-1" /></div>
+          <div><label class="font-medium text-[#475569]">Shikoyat / Ijro muddati</label><input id="d_dl" type="date" value="${esc(d.deadline_date || '')}" class="crm-input mt-1" /></div>
+        `}
+      </div>
+      <div><label class="font-medium text-[#475569]">Mazmuni</label><textarea id="d_sum" rows="2" class="crm-input mt-1">${esc(d.summary || '')}</textarea></div>
+      <div><label class="font-medium text-[#475569]">Fayl biriktirish (PDF / DOCX / JPG / PNG)</label><input id="d_file" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="crm-input mt-1" /></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
+        <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
+        <button type="submit" class="btn-primary">Saqlash</button>
+      </div>
+    </form>`);
+}
+
+async function saveDoc(e, cat, id) {
+  e.preventDefault();
+  const val = i => document.getElementById(i)?.value ?? '';
+  const payload = {
+    contract_id: state.activeContractId,
+    doc_category: cat,
+    title: val('d_title').trim(),
+    summary: val('d_sum').trim(),
+    recipient: val('d_recip').trim(),
+    sender: val('d_sender').trim(),
+    doc_number: val('d_num').trim(),
+    doc_date: val('d_date') || null,
+    received_date: val('d_rec') || null,
+    deadline_date: val('d_dl') || null,
+    delivery_method: cat === 'prepared' ? val('d_deliv') : '',
+    result_status: cat === 'prepared' ? val('d_res_st') : '',
+    copy_type: cat === 'submitted' ? val('d_copy') : '',
+    importance: val('d_imp').trim(),
+    return_date: val('d_ret') || null,
+    required_action: val('d_act').trim(),
+    incoming_status: cat === 'incoming' ? val('d_inc_st') : '',
+    staff_confirmed: true,
+    uploaded_by: state.user.id,
+  };
+  const uploaded = await uploadToStorage(state.activeContractId, cat, 'd_file');
+  if (uploaded) {
+    payload.file_name = uploaded.fileName;
+    payload.file_path = uploaded.path;
+    payload.file_size = uploaded.size;
+    payload.file_mime = uploaded.mime;
+  }
+  const res = id ? await sb.from('crm_documents').update(payload).eq('id', id) : await sb.from('crm_documents').insert(payload);
+  if (res.error) return alert('Xatolik: ' + res.error.message);
+  closeModal();
+  await refreshActiveBundle();
+}
+
+function openPartyModal(id) {
+  const p = id ? state.bundle.parties.find(x => x.id === id) : {};
+  openModal(id ? 'Rekvizit tahrirlash' : 'Yangi ishtirokchi', `
+    <form onsubmit="saveParty(event, '${id || ''}')" class="space-y-3.5 text-xs">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div><label class="font-medium text-[#475569]">Subyekt F.I.Sh. / Nomi *</label><input id="p_name" required value="${esc(p.subject_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Status</label><select id="p_st" class="crm-input mt-1">${optionsHtml(CATALOGS.partyStatuses, p.party_status || 'Ishonch bildiruvchi')}</select></div>
+        <div><label class="font-medium text-[#475569]">Pasport / ID / STIR</label><input id="p_pass" value="${esc(p.passport_or_stir || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">JSHSHIR (PINFL)</label><input id="p_pinfl" value="${esc(p.pinfl || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Telefon</label><input id="p_phone" value="${esc(p.phone || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Manzil</label><input id="p_addr" value="${esc(p.address || '')}" class="crm-input mt-1" /></div>
+      </div>
+      <div><label class="font-medium text-[#475569]">Bank rekvizitlari (H/r, MFO, Bank)</label><input id="p_bank" value="${esc(p.bank_details || '')}" class="crm-input mt-1" /></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
+        <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
+        <button type="submit" class="btn-primary">Saqlash</button>
+      </div>
+    </form>`);
+}
+
+async function saveParty(e, id) {
+  e.preventDefault();
+  const payload = {
+    contract_id: state.activeContractId,
+    subject_name: document.getElementById('p_name').value.trim(),
+    party_status: document.getElementById('p_st').value,
+    passport_or_stir: document.getElementById('p_pass').value.trim(),
+    pinfl: document.getElementById('p_pinfl').value.trim(),
+    phone: document.getElementById('p_phone').value.trim(),
+    address: document.getElementById('p_addr').value.trim(),
+    bank_details: document.getElementById('p_bank').value.trim(),
+  };
+  const res = id ? await sb.from('crm_parties').update(payload).eq('id', id) : await sb.from('crm_parties').insert(payload);
+  if (res.error) return alert('Xatolik: ' + res.error.message);
+  closeModal();
+  await refreshActiveBundle();
+}
+
+function openTxModal(txType, id) {
+  const t = id ? state.bundle.transactions.find(x => x.id === id) : {};
+  const isIncome = txType === 'income';
+  const methods = isIncome ? CATALOGS.incomePaymentMethods : CATALOGS.expensePaymentMethods;
+  openModal(isIncome ? "To'lov (Kirim)" : 'Xarajat (Chiqim)', `
+    <form onsubmit="saveTx(event, '${txType}', '${id || ''}')" class="space-y-3.5 text-xs">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div><label class="font-medium text-[#475569]">Summa *</label><input id="t_amt" type="number" required value="${esc(t.amount || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Valyuta</label><select id="t_cur" class="crm-input mt-1">${optionsHtml(CATALOGS.currencies, t.currency || state.bundle.contract.currency || 'UZS')}</select></div>
+        <div><label class="font-medium text-[#475569]">Sana *</label><input id="t_date" type="date" required value="${esc(t.tx_date || new Date().toISOString().slice(0,10))}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">To'lov usuli</label><select id="t_meth" class="crm-input mt-1">${optionsHtml(methods, t.payment_method || methods[0])}</select></div>
+        ${!isIncome ? `
+          <div><label class="font-medium text-[#475569]">Xarajat turi</label><select id="t_cat" class="crm-input mt-1">${optionsHtml(CATALOGS.expenseCategories, t.expense_category || 'Davlat boji')}</select></div>
+          <div><label class="font-medium text-[#475569]">Kimning hisobidan</label><select id="t_paidby" class="crm-input mt-1"><option value="client" ${t.paid_by !== 'firm' ? 'selected' : ''}>Mijoz hisobidan</option><option value="firm" ${t.paid_by === 'firm' ? 'selected' : ''}>Firma hisobidan</option></select></div>
+        ` : ''}
+      </div>
+      <div><label class="font-medium text-[#475569]">Izoh</label><textarea id="t_note" rows="2" class="crm-input mt-1">${esc(t.note || '')}</textarea></div>
+      <div><label class="font-medium text-[#475569]">Chek / kvitansiya (PDF/JPG)</label><input id="t_file" type="file" accept=".pdf,.jpg,.jpeg,.png" class="crm-input mt-1" /></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
+        <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
+        <button type="submit" class="${isIncome ? 'btn-success' : 'btn-primary'}">Saqlash</button>
+      </div>
+    </form>`);
+}
+
+async function saveTx(e, txType, id) {
+  e.preventDefault();
+  const payload = {
+    contract_id: state.activeContractId,
+    tx_type: txType,
+    amount: Number(document.getElementById('t_amt').value || 0),
+    currency: document.getElementById('t_cur').value,
+    tx_date: document.getElementById('t_date').value,
+    payment_method: document.getElementById('t_meth').value,
+    expense_category: txType === 'expense' ? document.getElementById('t_cat').value : '',
+    paid_by: txType === 'expense' ? document.getElementById('t_paidby').value : 'client',
+    note: document.getElementById('t_note').value.trim(),
+    created_by: state.user.id,
+  };
+  const uploaded = await uploadToStorage(state.activeContractId, 'receipts', 't_file');
+  if (uploaded) {
+    payload.receipt_file_name = uploaded.fileName;
+    payload.receipt_file_path = uploaded.path;
+  }
+  const res = id ? await sb.from('crm_transactions').update(payload).eq('id', id) : await sb.from('crm_transactions').insert(payload);
+  if (res.error) return alert('Xatolik: ' + res.error.message);
+  closeModal();
+  await refreshActiveBundle();
+}
+
+// ============================================================================
+// 1-CLICK 9-SHEET EXCEL EXPORT (Fixed Case Labels + Live Formulas)
+// ============================================================================
+function exportCurrentContractExcel() {
+  const b = state.bundle;
+  if (!b) return;
+  const c = b.contract;
+  const wb = XLSX.utils.book_new();
+
+  const s1 = XLSX.utils.aoa_to_sheet([
+    ["1. MIJOZ VA SHARTNOMA BO'YICHA UMUMIY MA'LUMOTLAR"],
+    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+    ['№', 'Ishonch bildiruvchi', 'Shartnoma raqami', 'Tuzilgan sana', 'Biriktirilgan order', 'Nizo haqida', 'Biriktirilgan sud ishi raqami', 'Ish boshlangan vaqti', 'Yakunlash kerak (muddat)', 'Holati', 'Shartnoma summasi', "Jami to'langan", 'Qoldiq qarzdorlik'],
+    [1, c.client_name, c.contract_number, fmtDate(c.contract_date), c.order_number, c.dispute_summary, c.linked_case_numbers, fmtDate(c.start_date), fmtDate(c.deadline_date), c.status, Number(c.contract_amount || 0), { f: "SUM('moliya kirim'!B4:B103)" }, { f: 'IF(K4="","",K4-L4)' }],
+  ]);
+  XLSX.utils.book_append_sheet(wb, s1, "umumiy ma'lumot");
+
+  const s2 = XLSX.utils.aoa_to_sheet([
+    ['2. ISH TAFSILOTLARI VA PROTSESSUAL ISHTIROKCHILAR (1-ISH)'],
+    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+    ['№', 'Ish raqami', 'Tegishliligi (Sud / Organ)', 'Ish turi', 'Sudlov tarkibi / Sudya', 'Sud kotibi', 'Tel raqami', 'Qarshi taraf', 'Ish mazmuni', 'Prokuror', "Qo'shimcha taraflar", 'Holati', 'Keyingi harakat', 'Ijrochi'],
+    ...b.cases.map((x, i) => [i + 1, x.case_number, x.court_name, x.case_type, x.judge_name, x.court_secretary_name, x.court_secretary_phone, x.opponent_name, x.case_summary, x.prosecutor_name, x.additional_parties, x.stage_status, x.next_action_internal, x.assignee_name]),
+  ]);
+  XLSX.utils.book_append_sheet(wb, s2, '1-ish');
+
+  const caseLabelMap = Object.fromEntries(
+    b.cases.map(cs => {
+      const parts = [`${cs.case_index}-ish`];
+      if (cs.case_number) parts.push(`№ ${cs.case_number}`);
+      if (cs.stage_status) parts.push(`(${cs.stage_status})`);
+      return [cs.id, parts.join(' • ')];
+    })
+  );
+  const s3 = XLSX.utils.aoa_to_sheet([
+    ['3. SUD MAJLISLARI VA TERGOV HARAKATLARI TAQVIMI'],
+    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+    ['№', 'Ish raqami / Bosqich', 'Sana va vaqti', 'Organ / Sud va Zal', 'Tadbir turi', "Ishtirok etuvchi mas'ul", 'Natija / Qisqacha bayon', 'Keyingi majlis sanasi', 'Holati'],
+    ...b.hearings.map((h, i) => [i + 1, caseLabelMap[h.case_id] || '—', fmtDateTime(h.hearing_datetime), h.location_or_link, h.event_type, h.participant_name, h.result_summary, fmtDateTime(h.next_hearing_datetime), h.status]),
+  ]);
+  XLSX.utils.book_append_sheet(wb, s3, 'sud (tergov) kunlari');
+
+  const prep = b.documents.filter(d => d.doc_category === 'prepared');
+  const s4 = XLSX.utils.aoa_to_sheet([
+    ['4. ADVOKAT TOMONIDAN TAYYORLANGAN VA YUBORILGAN HUJJATLAR'],
+    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+    ['№', 'Kimga (Qabul qiluvchi organ/shaxs)', 'Kimdan', 'Hujjat turi va qisqacha mazmuni', 'Tayyorlangan sana', 'ID / Chiqish raqami', 'Ijro / Javob muddati', 'Yuborish (ijro) usuli', 'Natija / Javob holati'],
+    ...prep.map((d, i) => [i + 1, d.recipient, d.sender, `${d.title} ${d.summary}`.trim(), fmtDate(d.doc_date), d.doc_number, fmtDate(d.deadline_date), d.delivery_method, d.result_status]),
+  ]);
+  XLSX.utils.book_append_sheet(wb, s4, 'tayyorlangan hujjatlar');
+
+  const sub = b.documents.filter(d => d.doc_category === 'submitted');
+  const s5 = XLSX.utils.aoa_to_sheet([
+    ["5. MIJOZ TOMONIDAN TAQDIM ETILGAN HUJJATLAR RO'YXATI (OPIS)"],
+    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+    ['№', 'Hujjat nomi va rekvizitlari', 'Mazmuni', 'Qabul qilingan sana', 'Asl yoki nusxa', 'Ahamiyati (Dalillik kuchi)', 'Mijozga qaytarilgan sana'],
+    ...sub.map((d, i) => [i + 1, d.title, d.summary, fmtDate(d.received_date), d.copy_type, d.importance, fmtDate(d.return_date)]),
+  ]);
+  XLSX.utils.book_append_sheet(wb, s5, 'taqdim etilgan hujjatlar');
+
+  const s6 = XLSX.utils.aoa_to_sheet([
+    ["6. ISH ISHTIROKCHILARINING REKVIZITLARI VA ALOQA MA'LUMOTLARI"],
+    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+    ['№', 'Subyekt (F.I.Sh. / Yuridik shaxs)', 'Status', 'Pasport / ID-karta / STIR', 'JSHSHIR (PINFL)', 'Manzili', 'Tel raqami', 'Bank rekvizitlari (H/r, MFO, Bank)'],
+    ...b.parties.map((p, i) => [i + 1, p.subject_name, p.party_status, p.passport_or_stir, p.pinfl, p.address, p.phone, p.bank_details]),
+  ]);
+  XLSX.utils.book_append_sheet(wb, s6, 'rekvizitlar');
+
+  const inc = b.documents.filter(d => d.doc_category === 'incoming');
+  const s7 = XLSX.utils.aoa_to_sheet([
+    ['7. SUD VA DAVLAT ORGANLARIDAN KELGAN HUJJATLAR NAZORATI'],
+    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+    ['№', 'Kimdan (Sud / Davlat organi)', 'Hujjat № va sanasi', 'Kirish sanasi', 'Mazmuni', 'Bajarish lozim (Harakat)', 'Bajarish / Shikoyat muddati', 'Ijrochi', 'Holati'],
+    ...inc.map((d, i) => [i + 1, d.sender, `${d.doc_number} (${fmtDate(d.doc_date)})`, fmtDate(d.received_date), `${d.title} ${d.summary}`.trim(), d.required_action, fmtDate(d.deadline_date), d.assignee_name, d.incoming_status]),
+  ]);
+  XLSX.utils.book_append_sheet(wb, s7, 'sud va boshqa organ hujjatlari');
+
+  const incomes = b.transactions.filter(t => t.tx_type === 'income');
+  const s8 = XLSX.utils.aoa_to_sheet([
+    ["8. MOLIYA: MIJOZDAN KELIB TUSHGAN TO'LOVLAR (KIRIM)"],
+    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+    ['№', 'Kirim summasi', "Vaqti (To'lov sanasi)", "To'lov usuli", 'Tasdiqlovchi hujjat (Kvitansiya / P/P)', 'Izoh'],
+    ...incomes.map((t, i) => [i + 1, Number(t.amount || 0), fmtDate(t.tx_date), t.payment_method, t.receipt_file_name, t.note]),
+  ]);
+  XLSX.utils.book_append_sheet(wb, s8, 'moliya kirim');
+
+  const expenses = b.transactions.filter(t => t.tx_type === 'expense');
+  const s9 = XLSX.utils.aoa_to_sheet([
+    ['9. MOLIYA: ISH DOIRASIDAGI XARAJATLAR (CHIQIM)'],
+    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+    ['№', 'Chiqim summasi', 'Vaqti (Xarajat sanasi)', 'Xarajat turi / Maqsadi', "To'lov usuli", 'Tasdiqlovchi hujjat', 'Kimning hisobidan'],
+    ...expenses.map((t, i) => [i + 1, Number(t.amount || 0), fmtDate(t.tx_date), t.expense_category, t.payment_method, t.receipt_file_name, t.paid_by === 'client' ? 'Mijoz hisobidan' : 'Firma (Advokat) hisobidan']),
+  ]);
+  XLSX.utils.book_append_sheet(wb, s9, 'moliya chiqim');
+
+  const safeClient = (c.client_name || c.case_code || 'Mijoz').replace(/[^a-zA-Z0-9_-]/g, '_');
+  XLSX.writeFile(wb, `${c.case_code || 'YAN360'}_${safeClient}_Ish_Jildi.xlsx`);
+}
+
+boot();
+</script>
+</body>
+</html>
