@@ -528,6 +528,15 @@ class _CaseEditorSheet extends StatefulWidget {
 class _CaseEditorSheetState extends State<_CaseEditorSheet> {
   late final TextEditingController _caseNum =
       TextEditingController(text: widget.existing?.caseNumber ?? '');
+  late final TextEditingController _orderNum =
+      TextEditingController(text: widget.existing?.orderNumber ?? '');
+  late final TextEditingController _addParties =
+      TextEditingController(text: widget.existing?.additionalParties ?? '');
+  late DateTime? _orderDate = widget.existing?.orderDate;
+  late String _caseStatus =
+      CrmCatalogs.caseStatuses.contains(widget.existing?.caseStatus)
+          ? widget.existing!.caseStatus
+          : CrmCatalogs.caseStatuses.first;
   late final TextEditingController _court =
       TextEditingController(text: widget.existing?.courtName ?? '');
   late final TextEditingController _judge =
@@ -567,6 +576,9 @@ class _CaseEditorSheetState extends State<_CaseEditorSheet> {
       contractId: widget.contractId,
       caseIndex: widget.existing?.caseIndex ?? widget.nextCaseIndex,
       caseNumber: _caseNum.text.trim(),
+      orderNumber: _orderNum.text.trim(),
+      orderDate: _orderDate,
+      caseStatus: _caseStatus,
       courtName: _court.text.trim(),
       caseType: _caseType,
       judgeName: _judge.text.trim(),
@@ -575,6 +587,7 @@ class _CaseEditorSheetState extends State<_CaseEditorSheet> {
       opponentName: _opponent.text.trim(),
       caseSummary: _summary.text.trim(),
       prosecutorName: _prosecutor.text.trim(),
+      additionalParties: _addParties.text.trim(),
       stageStatus: _stage,
       nextActionInternal: _nextInternal.text.trim(),
       assigneeName: _assignee.text.trim(),
@@ -604,9 +617,51 @@ class _CaseEditorSheetState extends State<_CaseEditorSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          TextField(
-            controller: _caseNum,
-            decoration: _crmInputDecoration('Rasmiy ish raqami'),
+          Row(
+            children: <Widget>[
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: _caseNum,
+                  decoration: _crmInputDecoration('Rasmiy ish raqami'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: DropdownButtonFormField<String>(
+                  value: _caseStatus,
+                  decoration: _crmInputDecoration('Ish holati'),
+                  items: CrmCatalogs.caseStatuses
+                      .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                      .toList(),
+                  onChanged: (v) =>
+                      setState(() => _caseStatus = v ?? _caseStatus),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _orderNum,
+                  decoration: _crmInputDecoration('Order №'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _DatePickerTile(
+                  label: 'Order sanasi',
+                  valueText: _orderDate != null ? formatCrmDate(_orderDate!) : 'Tanlang',
+                  onTap: () async {
+                    final d = await _pickDate(context, _orderDate ?? DateTime.now());
+                    if (d != null) setState(() => _orderDate = d);
+                  },
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           TextField(
@@ -652,7 +707,12 @@ class _CaseEditorSheetState extends State<_CaseEditorSheet> {
           const SizedBox(height: 10),
           TextField(
             controller: _prosecutor,
-            decoration: _crmInputDecoration("Prokuror / Qo'shimcha taraflar"),
+            decoration: _crmInputDecoration('Prokuror'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _addParties,
+            decoration: _crmInputDecoration("Qo'shimcha taraflar"),
           ),
           const SizedBox(height: 10),
           TextField(
@@ -708,6 +768,268 @@ class _CaseEditorSheetState extends State<_CaseEditorSheet> {
                   maxLines: 2,
                   decoration:
                       _crmInputDecoration('Keyingi harakat (ichki strategiya)'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 2B. LEVEL 3 EDITOR: CASE_ACTIONS (INSTANSIYALAR VA HARAKATLAR)
+// ----------------------------------------------------------------------------
+Future<void> showCaseActionEditorSheet(
+  BuildContext context, {
+  required String contractId,
+  required String caseId,
+  required int nextOrder,
+  CrmCaseAction? existing,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _CaseActionEditorSheet(
+      contractId: contractId,
+      caseId: caseId,
+      nextOrder: nextOrder,
+      existing: existing,
+    ),
+  );
+}
+
+class _CaseActionEditorSheet extends StatefulWidget {
+  const _CaseActionEditorSheet({
+    required this.contractId,
+    required this.caseId,
+    required this.nextOrder,
+    this.existing,
+  });
+
+  final String contractId;
+  final String caseId;
+  final int nextOrder;
+  final CrmCaseAction? existing;
+
+  @override
+  State<_CaseActionEditorSheet> createState() => _CaseActionEditorSheetState();
+}
+
+class _CaseActionEditorSheetState extends State<_CaseActionEditorSheet> {
+  late final TextEditingController _instansiya = TextEditingController(
+    text: widget.existing?.tegishliInstansiya ?? '',
+  );
+  late final TextEditingController _hujjat = TextEditingController(
+    text: widget.existing?.tayyorlanganHujjat ?? '',
+  );
+  late final TextEditingController _mazmuni = TextEditingController(
+    text: widget.existing?.mazmuni ?? '',
+  );
+  late final TextEditingController _izoh = TextEditingController(
+    text: widget.existing?.izoh ?? '',
+  );
+  late final TextEditingController _sudya = TextEditingController(
+    text: widget.existing?.sudlovTarkibiSudya ?? '',
+  );
+  late final TextEditingController _kotib = TextEditingController(
+    text: widget.existing?.sudKotibi ?? '',
+  );
+  late final TextEditingController _tel = TextEditingController(
+    text: widget.existing?.telRaqami ?? '',
+  );
+
+  late DateTime? _topshirilgan = widget.existing?.topshirilganVaqti;
+  late DateTime? _dedline = widget.existing?.dedline;
+  late String _natijasi =
+      CrmCatalogs.actionResults.contains(widget.existing?.natijasi)
+          ? widget.existing!.natijasi
+          : '';
+  bool _saving = false;
+
+  Future<void> _save() async {
+    if (_instansiya.text.trim().isEmpty || _hujjat.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Instansiya va tayyorlangan hujjatni kiriting.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    final item = CrmCaseAction(
+      id: widget.existing?.id ?? '',
+      contractId: widget.contractId,
+      caseId: widget.caseId,
+      actionOrder: widget.existing?.actionOrder ?? widget.nextOrder,
+      tegishliInstansiya: _instansiya.text.trim(),
+      tayyorlanganHujjat: _hujjat.text.trim(),
+      mazmuni: _mazmuni.text.trim(),
+      topshirilganVaqti: _topshirilgan,
+      dedline: _dedline,
+      natijasi: _natijasi,
+      izoh: _izoh.text.trim(),
+      sudlovTarkibiSudya: _sudya.text.trim(),
+      sudKotibi: _kotib.text.trim(),
+      telRaqami: _tel.text.trim(),
+    );
+
+    final err = await CrmRepository.instance.saveCaseAction(
+      item,
+      isNew: widget.existing == null,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SheetFrame(
+      title: widget.existing == null
+          ? "Yangi harakat / instansiya qo'shish"
+          : 'Harakatni tahrirlash',
+      saving: _saving,
+      onSave: _save,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          TextField(
+            controller: _instansiya,
+            decoration: _crmInputDecoration('Tegishli instansiya (Sud / Organ) *'),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: CrmCatalogs.actionCourts.map((c) {
+              return ActionChip(
+                label: Text(c, style: const TextStyle(fontSize: 11)),
+                onPressed: () => setState(() => _instansiya.text = c),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _hujjat,
+            decoration: _crmInputDecoration('Tayyorlangan hujjat *'),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: CrmCatalogs.actionDocTypes.map((d) {
+              return ActionChip(
+                label: Text(d, style: const TextStyle(fontSize: 11)),
+                onPressed: () => setState(() => _hujjat.text = d),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _mazmuni,
+            maxLines: 2,
+            decoration: _crmInputDecoration('Mazmuni'),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: _DatePickerTile(
+                  label: 'Topshirilgan vaqti',
+                  valueText: _topshirilgan != null
+                      ? formatCrmDate(_topshirilgan!)
+                      : 'Tanlang',
+                  onTap: () async {
+                    final d = await _pickDate(
+                        context, _topshirilgan ?? DateTime.now());
+                    if (d != null) setState(() => _topshirilgan = d);
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _DatePickerTile(
+                  label: 'Dedline',
+                  valueText:
+                      _dedline != null ? formatCrmDate(_dedline!) : 'Tanlang',
+                  onTap: () async {
+                    final d =
+                        await _pickDate(context, _dedline ?? DateTime.now());
+                    if (d != null) setState(() => _dedline = d);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            value: _natijasi,
+            decoration: _crmInputDecoration('Natijasi'),
+            items: const <DropdownMenuItem<String>>[
+              DropdownMenuItem(value: '', child: Text('Belgilanmagan')),
+              DropdownMenuItem(
+                  value: "Ko'rib chiqilmoqda",
+                  child: Text("Ko'rib chiqilmoqda")),
+              DropdownMenuItem(value: 'Ijobiy', child: Text('Ijobiy')),
+              DropdownMenuItem(
+                  value: 'Rad qilingan', child: Text('Rad qilingan')),
+            ],
+            onChanged: (v) => setState(() => _natijasi = v ?? ''),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _izoh,
+            maxLines: 2,
+            decoration: _crmInputDecoration('Izoh / Reja'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _sudya,
+            decoration: _crmInputDecoration('Sudlov tarkibi / Sudya'),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF8E6),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFFD580)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Row(
+                  children: <Widget>[
+                    Icon(CupertinoIcons.lock_fill,
+                        size: 14, color: Color(0xFFB45309)),
+                    SizedBox(width: 6),
+                    Text(
+                      "Ichki ma'lumotlar (mijozga ko'rinmaydi)",
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFFB45309),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _kotib,
+                  decoration: _crmInputDecoration('Sud kotibi'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _tel,
+                  keyboardType: TextInputType.phone,
+                  decoration: _crmInputDecoration('Tel raqami'),
                 ),
               ],
             ),
@@ -1430,6 +1752,7 @@ Future<void> showTransactionEditorSheet(
   required String contractId,
   required String txType, // 'income' | 'expense'
   required String defaultCurrency,
+  List<CrmCase> availableCases = const <CrmCase>[],
   CrmTransaction? existing,
 }) {
   return showModalBottomSheet<void>(
@@ -1440,6 +1763,7 @@ Future<void> showTransactionEditorSheet(
       contractId: contractId,
       txType: txType,
       defaultCurrency: defaultCurrency,
+      availableCases: availableCases,
       existing: existing,
     ),
   );
@@ -1450,12 +1774,14 @@ class _TransactionEditorSheet extends StatefulWidget {
     required this.contractId,
     required this.txType,
     required this.defaultCurrency,
+    this.availableCases = const <CrmCase>[],
     this.existing,
   });
 
   final String contractId;
   final String txType;
   final String defaultCurrency;
+  final List<CrmCase> availableCases;
   final CrmTransaction? existing;
 
   @override
@@ -1472,6 +1798,7 @@ class _TransactionEditorSheetState extends State<_TransactionEditorSheet> {
   late final TextEditingController _note =
       TextEditingController(text: widget.existing?.note ?? '');
 
+  late String? _selectedCaseId = widget.existing?.caseId;
   late DateTime _txDate = widget.existing?.txDate ?? DateTime.now();
   late String _currency = widget.existing?.currency ?? widget.defaultCurrency;
   late String _method = () {
@@ -1536,6 +1863,7 @@ class _TransactionEditorSheetState extends State<_TransactionEditorSheet> {
     final tx = CrmTransaction(
       id: widget.existing?.id ?? '',
       contractId: widget.contractId,
+      caseId: _selectedCaseId,
       txType: widget.txType,
       amount: amt,
       currency: _currency,
@@ -1575,6 +1903,30 @@ class _TransactionEditorSheetState extends State<_TransactionEditorSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          if (widget.availableCases.isNotEmpty) ...<Widget>[
+            DropdownButtonFormField<String?>(
+              value: widget.availableCases.any((c) => c.id == _selectedCaseId)
+                  ? _selectedCaseId
+                  : null,
+              decoration: _crmInputDecoration('Tegishli ish (Ixtiyoriy)'),
+              items: <DropdownMenuItem<String?>>[
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text("Umumiy shartnoma bo'yicha"),
+                ),
+                ...widget.availableCases.map(
+                  (cs) => DropdownMenuItem<String?>(
+                    value: cs.id,
+                    child: Text(
+                      '${cs.caseIndex}-ish${cs.caseNumber.isNotEmpty ? ' • ${cs.caseNumber}' : ''}',
+                    ),
+                  ),
+                ),
+              ],
+              onChanged: (v) => setState(() => _selectedCaseId = v),
+            ),
+            const SizedBox(height: 10),
+          ],
           Row(
             children: <Widget>[
               Expanded(

@@ -413,6 +413,27 @@ const CATALOGS = {
   incomePaymentMethods: ["Pul o'tkazish (Bank)", 'Naqd pul', 'Plastik karta (P2P)', 'Click / Payme'],
   expensePaymentMethods: ["Pul o'tkazish (Bank)", 'Naqd pul', 'Plastik karta', 'E-sud / Billing'],
   expenseCategories: ['Davlat boji', 'Pochta', 'Ekspertiza', 'Transport', 'Notarial xarajat', 'Boshqa'],
+  caseStatuses: ['Jarayonda', 'Yakunlangan'],
+  actionCourts: [
+    'FIB Yuqori Chirchiq tumanlararo sudi',
+    "FIB Mirzo Ulug'bek tumanlararo sudi",
+    'Toshkent viloyat sudi',
+    'Toshkent shahar sudi',
+    'Toshkent tumanlararo iqtisodiy sudi',
+    "Toshkent tumanlararo ma'muriy sudi",
+    "O'zR Oliy sudi",
+  ],
+  actionDocTypes: [
+    "Da'vo arizasi",
+    'Iltimosnoma',
+    'Apellyatsiya shikoyati',
+    'Taftish shikoyati',
+    'Rayosat arizasi',
+    "Yangi ochilgan holat bo'yicha ariza",
+    "E'tiroz (Otziv)",
+    'Boshqa',
+  ],
+  actionResults: ['', 'Ijobiy', 'Rad qilingan', "Ko'rib chiqilmoqda"],
 };
 
 const state = {
@@ -422,6 +443,7 @@ const state = {
   activeSection: 'cases_hub', // dashboard | cases_hub | calendar | documents | finance | reports | settings
   contracts: [],
   activeContractId: null,
+  activeCaseId: null,
   activeTab: 'overview',
   hearingViewMode: 'list', // list | calendar
   bundle: null,
@@ -978,8 +1000,42 @@ async function loadDeadlineAlerts() {
     document.getElementById('bellBtn').classList.add('hidden');
     return;
   }
-  const { data } = await sb.from('crm_deadline_alerts').select('*').in('alert_level', ['overdue', 'red', 'yellow']).order('days_remaining', { ascending: true });
-  state.alerts = data || [];
+  const [docRes, actRes] = await Promise.all([
+    sb.from('crm_deadline_alerts').select('*').in('alert_level', ['overdue', 'red', 'yellow']).order('days_remaining', { ascending: true }),
+    sb.from('crm_case_actions').select('id, contract_id, case_id, tegishli_instansiya, tayyorlangan_hujjat, dedline, natijasi').not('dedline', 'is', null),
+  ]);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const actionAlerts = [];
+  for (const a of (actRes.data || [])) {
+    if (a.natijasi === 'Ijobiy' || a.natijasi === 'Rad qilingan') continue;
+    const dl = new Date(a.dedline + 'T00:00:00');
+    const days = Math.round((dl - today) / 86400000);
+    if (days < 0 || !a.natijasi) {
+      if (days <= 3) {
+        actionAlerts.push({
+          id: a.id,
+          contract_id: a.contract_id,
+          title: `${a.tayyorlangan_hujjat || 'Harakat'} (${a.tegishli_instansiya || 'Sud'})`,
+          deadline_date: a.dedline,
+          days_remaining: days,
+          alert_level: (days < 0 || !a.natijasi) ? 'red' : 'yellow',
+          doc_category: 'case_action',
+        });
+      }
+    } else if (days <= 3) {
+      actionAlerts.push({
+        id: a.id,
+        contract_id: a.contract_id,
+        title: `${a.tayyorlangan_hujjat || 'Harakat'} (${a.tegishli_instansiya || 'Sud'})`,
+        deadline_date: a.dedline,
+        days_remaining: days,
+        alert_level: 'yellow',
+        doc_category: 'case_action',
+      });
+    }
+  }
+  state.alerts = [...(docRes.data || []), ...actionAlerts].sort((x, y) => x.days_remaining - y.days_remaining);
   document.getElementById('alertsCount').textContent = state.alerts.length;
   document.getElementById('bellDot').classList.toggle('hidden', state.alerts.length === 0);
 }
@@ -1030,9 +1086,10 @@ async function refreshActiveBundle() {
 }
 
 async function loadBundle(contractId) {
-  const [cRes, casesRes, hearRes, docRes, partyRes, txRes, auditRes] = await Promise.all([
+  const [cRes, casesRes, actionsRes, hearRes, docRes, partyRes, txRes, auditRes] = await Promise.all([
     sb.from('crm_contracts_summary').select('*').eq('id', contractId).maybeSingle(),
     state.role !== 'accountant' ? sb.from('crm_cases').select('*').eq('contract_id', contractId).order('case_index') : Promise.resolve({ data: [] }),
+    state.role !== 'accountant' ? sb.from('crm_case_actions').select('*').eq('contract_id', contractId).order('action_order').order('created_at') : Promise.resolve({ data: [] }),
     state.role !== 'accountant' ? sb.from('crm_hearings').select('*').eq('contract_id', contractId).order('hearing_datetime') : Promise.resolve({ data: [] }),
     state.role !== 'accountant' ? sb.from('crm_documents').select('*').eq('contract_id', contractId).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
     sb.from('crm_parties').select('*').eq('contract_id', contractId).order('created_at'),
@@ -1051,9 +1108,14 @@ async function loadBundle(contractId) {
     }
   }
 
+  const loadedCases = casesRes.data || [];
+  if (!loadedCases.some(cs => cs.id === state.activeCaseId)) {
+    state.activeCaseId = loadedCases[0]?.id || null;
+  }
   state.bundle = {
     contract: cRes.data,
-    cases: casesRes.data || [],
+    cases: loadedCases,
+    caseActions: actionsRes.data || [],
     hearings: hearRes.data || [],
     documents: docRes.data || [],
     parties: partyRes.data || [],
@@ -1128,7 +1190,7 @@ function renderActiveTab() {
   if (!b) return;
 
   if (state.activeTab === 'overview') return renderOverview(el, b);
-  if (state.activeTab === 'cases') return renderCases(el, b.cases);
+  if (state.activeTab === 'cases') return renderCases(el, b.cases, b.caseActions);
   if (state.activeTab === 'hearings') return renderHearings(el, b.hearings, b.cases);
   if (state.activeTab === 'prepared') return renderDocs(el, 'prepared', b.documents.filter(d => d.doc_category === 'prepared'));
   if (state.activeTab === 'submitted') return renderDocs(el, 'submitted', b.documents.filter(d => d.doc_category === 'submitted'));
@@ -1218,38 +1280,63 @@ function renderOverview(el, b) {
         </div>` : ''}
       </div>
 
-      <!-- Primary Case Summary Strip -->
+      <!-- All Cases Summary Strip -->
       ${state.role !== 'accountant' ? `
       <div class="crm-card p-5">
         <div class="flex items-center justify-between mb-4">
           <div class="flex items-center gap-2">
             <i data-lucide="info" class="w-4 h-4 text-[#142D50]"></i>
-            <h2 class="text-[15px] font-semibold text-[#0F172A]">Asosiy ish ma'lumotlari</h2>
+            <h2 class="text-[15px] font-semibold text-[#0F172A]">Asosiy ish ma'lumotlari (${b.cases.length} ta ish)</h2>
           </div>
-          ${canEdit('cases') ? `<button onclick="${primaryCase ? `openCaseModal('${primaryCase.id}')` : 'openCaseModal(null)'}" class="btn-primary py-1.5 px-3 text-xs"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> ${primaryCase ? 'Tahrirlash' : "Ish qo'shish"}</button>` : ''}
+          ${canEdit('cases') ? `<button onclick="openCaseModal(null)" class="btn-primary py-1.5 px-3 text-xs"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Yangi ish</button>` : ''}
         </div>
-        ${primaryCase ? `
-        <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 text-sm">
-          <div class="flex items-start gap-2.5">
-            <i data-lucide="landmark" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
-            <div><div class="text-xs text-[#64748B]">Sud turi</div><div class="font-semibold text-[#0F172A]">${esc(primaryCase.case_type)}</div></div>
-          </div>
-          <div class="flex items-start gap-2.5">
-            <i data-lucide="gavel" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
-            <div><div class="text-xs text-[#64748B]">Sudya</div><div class="font-semibold text-[#0F172A]">${esc(primaryCase.judge_name || '—')}</div></div>
-          </div>
-          <div class="flex items-start gap-2.5">
-            <i data-lucide="users" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
-            <div><div class="text-xs text-[#64748B]">Qarshi taraf</div><div class="font-semibold text-[#0F172A]">${esc(primaryCase.opponent_name || '—')}</div></div>
-          </div>
-          <div class="flex items-start gap-2.5">
-            <i data-lucide="building-2" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
-            <div><div class="text-xs text-[#64748B]">Instansiya</div><div class="mt-0.5"><span class="pill pill-blue">${esc(primaryCase.stage_status)}</span></div></div>
-          </div>
-          <div class="flex items-start gap-2.5">
-            <i data-lucide="lock" class="w-4 h-4 text-[#D97706] mt-0.5 shrink-0"></i>
-            <div><div class="text-xs text-[#64748B]">Sud kotibi (ichki)</div><div class="font-semibold text-[#0F172A]">${esc(primaryCase.court_secretary_name || '—')} ${esc(primaryCase.court_secretary_phone || '')}</div></div>
-          </div>
+        ${b.cases.length ? `
+        <div class="space-y-3">
+          ${b.cases.map(cs => {
+            const acts = (b.caseActions || []).filter(a => a.case_id === cs.id);
+            const lastAct = acts[acts.length - 1] || null;
+            const judge = cs.judge_name || lastAct?.sudlov_tarkibi_sudya || '—';
+            const kotib = cs.court_secretary_name || lastAct?.sud_kotibi || '—';
+            const kotibTel = cs.court_secretary_phone || lastAct?.tel_raqami || '';
+            const st = cs.case_status || 'Jarayonda';
+            return `
+            <div class="p-4 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]/60">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#E2E8F0]">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="pill pill-slate font-semibold">${cs.case_index}-ish</span>
+                  <span class="font-bold text-sm text-[#0F172A]">№ ${esc(cs.case_number || 'Belgilanmagan')}</span>
+                  <span class="pill ${st === 'Yakunlangan' ? 'pill-green' : 'pill-blue'}">${esc(st)}</span>
+                  ${cs.order_number ? `<span class="text-xs text-[#64748B]">• Order № ${esc(cs.order_number)}</span>` : ''}
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="state.activeCaseId='${cs.id}'; switchTab('cases');" class="text-xs font-semibold text-[#2563EB] hover:underline">Harakatlar (${acts.length}) →</button>
+                  ${canEdit('cases') ? `<button onclick="openCaseModal('${cs.id}')" class="btn-secondary py-1 px-2.5 text-xs"><i data-lucide="pencil" class="w-3 h-3"></i> Tahrir</button>` : ''}
+                </div>
+              </div>
+              <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 text-sm">
+                <div class="flex items-start gap-2.5">
+                  <i data-lucide="landmark" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
+                  <div><div class="text-xs text-[#64748B]">Sud turi</div><div class="font-semibold text-[#0F172A]">${esc(cs.case_type)}</div></div>
+                </div>
+                <div class="flex items-start gap-2.5">
+                  <i data-lucide="gavel" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
+                  <div><div class="text-xs text-[#64748B]">Sudya</div><div class="font-semibold text-[#0F172A]">${esc(judge)}</div></div>
+                </div>
+                <div class="flex items-start gap-2.5">
+                  <i data-lucide="users" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
+                  <div><div class="text-xs text-[#64748B]">Qarshi taraf</div><div class="font-semibold text-[#0F172A]">${esc(cs.opponent_name || '—')}</div></div>
+                </div>
+                <div class="flex items-start gap-2.5">
+                  <i data-lucide="building-2" class="w-4 h-4 text-[#64748B] mt-0.5 shrink-0"></i>
+                  <div><div class="text-xs text-[#64748B]">Instansiya</div><div class="mt-0.5"><span class="pill pill-blue">${esc(lastAct?.tegishli_instansiya || cs.stage_status)}</span></div></div>
+                </div>
+                <div class="flex items-start gap-2.5">
+                  <i data-lucide="lock" class="w-4 h-4 text-[#D97706] mt-0.5 shrink-0"></i>
+                  <div><div class="text-xs text-[#64748B]">Sud kotibi (ichki)</div><div class="font-semibold text-[#0F172A]">${esc(kotib)} ${esc(kotibTel)}</div></div>
+                </div>
+              </div>
+            </div>`;
+          }).join('')}
         </div>` : `<div class="text-xs text-[#64748B]">Hozircha sud ishi kiritilmagan.</div>`}
       </div>` : ''}
 
@@ -1293,49 +1380,173 @@ function renderOverview(el, b) {
 }
 
 // ============================================================================
-// MODULE 2 — ISH TAFSILOTLARI
+// MODULE 2 — ISH TAFSILOTLARI (3-Darajali: 1-ish, 2-ish -> Case_Actions)
 // ============================================================================
-function renderCases(el, cases) {
-  el.innerHTML = `
-    <div class="crm-card overflow-hidden">
-      <div class="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-        <div>
-          <h2 class="text-base font-semibold text-[#0F172A]">Ish tafsilotlari (1-ish, 2-ish...)</h2>
-          <p class="text-xs text-[#64748B] mt-0.5">Sud va tergov organlaridagi protsessual ishlar ro'yxati</p>
+function selectCaseTab(caseId) {
+  state.activeCaseId = caseId;
+  renderActiveTab();
+  renderIcons();
+}
+
+function actionResultBadge(natijasi) {
+  if (natijasi === 'Ijobiy') return '<span class="pill pill-green">Ijobiy</span>';
+  if (natijasi === 'Rad qilingan') return '<span class="pill pill-red">Rad qilingan</span>';
+  if (natijasi === "Ko'rib chiqilmoqda") return '<span class="pill pill-amber">Ko\'rib chiqilmoqda</span>';
+  return '<span class="pill pill-red">Belgilanmagan</span>';
+}
+
+function actionDeadlineCell(a) {
+  if (!a.dedline) return '<span class="text-[#94A3B8]">—</span>';
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const dl = new Date(a.dedline + 'T00:00:00');
+  const days = Math.round((dl - today) / 86400000);
+  const resolved = a.natijasi === 'Ijobiy' || a.natijasi === 'Rad qilingan';
+  if (!resolved && (days < 0 || !a.natijasi)) {
+    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]">${fmtDate(a.dedline)}${days < 0 ? ' (O\'tdi)' : ''}</span>`;
+  }
+  if (!resolved && days <= 3) {
+    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]">${fmtDate(a.dedline)} (${days} kun)</span>`;
+  }
+  return `<span class="text-[#0F172A] whitespace-nowrap">${fmtDate(a.dedline)}</span>`;
+}
+
+function renderCases(el, cases, caseActions = []) {
+  if (!cases.length) {
+    el.innerHTML = `
+      <div class="crm-card p-10 text-center">
+        <div class="w-12 h-12 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="folder-plus" class="w-6 h-6"></i>
         </div>
-        ${canEdit('cases') ? `<button onclick="openCaseModal(null)" class="btn-primary"><i data-lucide="plus" class="w-4 h-4"></i> Yangi ish</button>` : ''}
+        <h3 class="text-base font-semibold text-[#0F172A]">Hozircha ishlar kiritilmagan</h3>
+        <p class="text-xs text-[#64748B] mt-1">Shartnoma doirasida 1-ish, 2-ish va sud instansiyalari harakatlarini yuritish uchun birinchi ishni qo'shing.</p>
+        ${canEdit('cases') ? `<button onclick="openCaseModal(null)" class="btn-primary mt-4"><i data-lucide="plus" class="w-4 h-4"></i> 1-ishni qo'shish</button>` : ''}
+      </div>`;
+    return;
+  }
+
+  const cs = cases.find(x => x.id === state.activeCaseId) || cases[0];
+  state.activeCaseId = cs.id;
+  const actions = caseActions.filter(a => a.case_id === cs.id);
+  const caseStatus = cs.case_status || 'Jarayonda';
+  const statusCls = caseStatus === 'Yakunlangan' ? 'pill-green' : 'pill-blue';
+
+  el.innerHTML = `
+    <div class="space-y-4">
+      <!-- Level 2: Case Sub-Tabs (1-ish, 2-ish, 3-ish...) -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          ${cases.map(item => {
+            const active = item.id === cs.id;
+            const st = item.case_status || 'Jarayonda';
+            return `
+              <button onclick="selectCaseTab('${item.id}')"
+                class="px-3.5 py-2 rounded-lg text-xs font-semibold border transition inline-flex items-center gap-2 ${active ? 'bg-[#142D50] text-white border-[#142D50] shadow-sm' : 'bg-white text-[#0F172A] border-[#E2E8F0] hover:bg-[#F8FAFC]'}">
+                <span class="w-2 h-2 rounded-full ${st === 'Yakunlangan' ? 'bg-[#22C55E]' : 'bg-[#60A5FA]'}"></span>
+                <span>${item.case_index}-ish${item.case_number ? ' • ' + esc(item.case_number) : ''}</span>
+              </button>`;
+          }).join('')}
+        </div>
+        ${canEdit('cases') ? `<button onclick="openCaseModal(null)" class="btn-secondary text-xs"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Yangi ish qo'shish</button>` : ''}
       </div>
-      <div class="overflow-x-auto">
-        <table class="crm-table">
-          <thead>
-            <tr>
-              <th>№</th><th>Ish raqami</th><th>Sud / Organ</th><th>Turi</th><th>Sudya</th>
-              <th>Qarshi taraf</th><th>Instansiya</th>
-              <th class="bg-[#FFFBEB] text-[#B45309]">Ichki: Sud kotibi va strategiya</th>
-              <th class="text-right">Amallar</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${cases.length ? cases.map(cs => `
+
+      <!-- Fixed Case Header Card -->
+      <div class="crm-card p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#E2E8F0]">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="pill pill-slate font-semibold">${cs.case_index}-ish</span>
+              <span class="pill ${statusCls}">${esc(caseStatus)}</span>
+              <span class="pill pill-slate">${esc(cs.case_type || 'Fuqarolik')}</span>
+              ${cs.stage_status ? `<span class="pill pill-blue">${esc(cs.stage_status)}</span>` : ''}
+            </div>
+            <h2 class="text-lg font-bold text-[#0F172A] mt-2">Ish raqami: ${esc(cs.case_number || 'Belgilanmagan')}</h2>
+          </div>
+          <div class="flex items-center gap-2">
+            ${canEdit('cases') ? `<button onclick="openCaseModal('${cs.id}')" class="btn-secondary text-xs"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Ish pasportini tahrirlash</button>` : ''}
+            ${canDelete('cases') ? `<button onclick="deleteRow('crm_cases','${cs.id}')" class="btn-secondary text-xs text-[#DC2626] border-[#FECACA] hover:bg-[#FEF2F2]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> O'chirish</button>` : ''}
+          </div>
+        </div>
+
+        <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 text-xs">
+          <div>
+            <div class="text-[#64748B] font-medium">Order № va sanasi</div>
+            <div class="font-semibold text-[#0F172A] mt-0.5">${cs.order_number ? `№ ${esc(cs.order_number)}` : '—'}${cs.order_date ? ` (${fmtDate(cs.order_date)})` : ''}</div>
+          </div>
+          <div>
+            <div class="text-[#64748B] font-medium">Qarshi taraf</div>
+            <div class="font-semibold text-[#0F172A] mt-0.5">${esc(cs.opponent_name || '—')}</div>
+          </div>
+          <div>
+            <div class="text-[#64748B] font-medium">Prokuror</div>
+            <div class="font-semibold text-[#0F172A] mt-0.5">${esc(cs.prosecutor_name || '—')}</div>
+          </div>
+          <div>
+            <div class="text-[#64748B] font-medium">Mas'ul ijrochi (Advokat)</div>
+            <div class="font-semibold text-[#0F172A] mt-0.5">${esc(cs.assignee_name || '—')}</div>
+          </div>
+          <div class="sm:col-span-2">
+            <div class="text-[#64748B] font-medium">Nizo predmeti / Ish mazmuni</div>
+            <div class="text-[#0F172A] mt-0.5">${esc(cs.case_summary || '—')}</div>
+          </div>
+          <div>
+            <div class="text-[#64748B] font-medium">Qo'shimcha taraflar</div>
+            <div class="text-[#0F172A] mt-0.5">${esc(cs.additional_parties || '—')}</div>
+          </div>
+          <div>
+            <div class="text-[#64748B] font-medium">Asosiy sud / organ</div>
+            <div class="text-[#0F172A] mt-0.5">${esc(cs.court_name || '—')}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Level 3: Case_Actions Vertical Chronological Table (10 Mandatory Columns) -->
+      <div class="crm-card overflow-hidden">
+        <div class="px-5 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-semibold text-[#0F172A]">Protsessual harakatlar va instansiyalar tarixi</h3>
+            <p class="text-xs text-[#64748B] mt-0.5">1-instansiyadan Oliy sud Rayosatigacha bo'lgan barcha harakatlar xronologiyasi</p>
+          </div>
+          ${canEdit('cases') ? `<button onclick="openCaseActionModal('${cs.id}', null)" class="btn-primary"><i data-lucide="plus" class="w-4 h-4"></i> Yangi harakat / instansiya</button>` : ''}
+        </div>
+        <div class="overflow-x-auto">
+          <table class="crm-table">
+            <thead>
               <tr>
-                <td><span class="pill pill-slate">${cs.case_index}-ish</span></td>
-                <td class="font-semibold text-[#0F172A] whitespace-nowrap">${esc(cs.case_number || '—')}</td>
-                <td>${esc(cs.court_name || '—')}</td>
-                <td>${esc(cs.case_type)}</td>
-                <td>${esc(cs.judge_name || '—')}</td>
-                <td>${esc(cs.opponent_name || '—')}</td>
-                <td><span class="pill pill-blue">${esc(cs.stage_status)}</span></td>
-                <td class="bg-[#FFFBEB]/50">
-                  <div class="text-xs text-[#0F172A]"><span class="text-[#64748B]">Kotib:</span> ${esc(cs.court_secretary_name || '—')} ${esc(cs.court_secretary_phone || '')}</div>
-                  <div class="text-xs text-[#B45309] mt-0.5"><span class="font-medium">Haraka:</span> ${esc(cs.next_action_internal || '—')}</div>
-                </td>
-                <td class="text-right whitespace-nowrap">
-                  ${canEdit('cases') ? `<button onclick="openCaseModal('${cs.id}')" class="text-xs font-semibold text-[#2563EB] hover:underline mr-3">Tahrir</button>` : ''}
-                  ${canDelete('cases') ? `<button onclick="deleteRow('crm_cases','${cs.id}')" class="text-xs font-semibold text-[#DC2626] hover:underline">O'chirish</button>` : ''}
-                </td>
-              </tr>`).join('') : `<tr><td colspan="9" class="text-center text-[#64748B] py-10">Hozircha ishlar kiritilmagan</td></tr>`}
-          </tbody>
-        </table>
+                <th>Tegishli instansiya</th>
+                <th>Tayyorlangan hujjat</th>
+                <th>Mazmuni</th>
+                <th>Topshirilgan vaqti</th>
+                <th>Dedline</th>
+                <th>Natijasi</th>
+                <th>Izoh / Reja</th>
+                <th>Sudlov tarkibi / Sudya</th>
+                <th class="bg-[#FFFBEB] text-[#B45309]">Sud kotibi</th>
+                <th class="bg-[#FFFBEB] text-[#B45309]">Tel raqami</th>
+                <th class="text-right">Amallar</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${actions.length ? actions.map(a => `
+                <tr>
+                  <td class="font-semibold text-[#0F172A] min-w-[170px]">${esc(a.tegishli_instansiya || '—')}</td>
+                  <td class="font-medium text-[#2563EB] whitespace-nowrap">${esc(a.tayyorlangan_hujjat || '—')}</td>
+                  <td class="text-[#334155] min-w-[180px]">${esc(a.mazmuni || '—')}</td>
+                  <td class="whitespace-nowrap">${fmtDate(a.topshirilgan_vaqti)}</td>
+                  <td>${actionDeadlineCell(a)}</td>
+                  <td class="whitespace-nowrap">${actionResultBadge(a.natijasi)}</td>
+                  <td class="text-[#475569] min-w-[150px]">${esc(a.izoh || '—')}</td>
+                  <td class="whitespace-nowrap">${esc(a.sudlov_tarkibi_sudya || '—')}</td>
+                  <td class="bg-[#FFFBEB]/50 whitespace-nowrap">${esc(a.sud_kotibi || '—')}</td>
+                  <td class="bg-[#FFFBEB]/50 whitespace-nowrap">${esc(a.tel_raqami || '—')}</td>
+                  <td class="text-right whitespace-nowrap">
+                    ${canEdit('cases') ? `<button onclick="openCaseActionModal('${cs.id}','${a.id}')" class="text-xs font-semibold text-[#2563EB] hover:underline mr-3">Tahrir</button>` : ''}
+                    ${canDelete('cases') ? `<button onclick="deleteRow('crm_case_actions','${a.id}')" class="text-xs font-semibold text-[#DC2626] hover:underline">O'chirish</button>` : ''}
+                  </td>
+                </tr>`).join('') : `<tr><td colspan="11" class="text-center text-[#64748B] py-10">Ushbu ish bo'yicha harakatlar hali kiritilmagan. "+ Yangi harakat / instansiya" tugmasini bosing.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>`;
 }
@@ -1587,7 +1798,7 @@ function renderTransactions(el, txType, list, c) {
           <table class="crm-table">
             <thead>
               <tr>
-                <th>Summa</th><th>Sana</th><th>To'lov usuli</th>
+                <th>Summa</th><th>Sana</th><th>Tegishli ish</th><th>To'lov usuli</th>
                 ${!isIncome ? '<th>Xarajat turi</th><th>Kimning hisobidan</th>' : ''}
                 <th>Izoh</th><th>Chek / Kvitansiya</th><th class="text-right">Amallar</th>
               </tr>
@@ -1597,6 +1808,7 @@ function renderTransactions(el, txType, list, c) {
                 <tr>
                   <td class="font-bold whitespace-nowrap ${isIncome ? 'text-[#15803D]' : 'text-[#DC2626]'}">${isIncome ? '+' : '-'}${fmtMoney(t.amount, t.currency)}</td>
                   <td class="whitespace-nowrap">${fmtDate(t.tx_date)}</td>
+                  <td class="whitespace-nowrap">${(() => { const cs = (state.bundle?.cases || []).find(x => x.id === t.case_id); return cs ? `<span class="pill pill-slate">${cs.case_index}-ish${cs.case_number ? ' • ' + esc(cs.case_number) : ''}</span>` : '<span class="text-[#94A3B8]">Umumiy</span>'; })()}</td>
                   <td>${esc(t.payment_method || '—')}</td>
                   ${!isIncome ? `<td>${esc(t.expense_category || '—')}</td><td><span class="pill ${t.paid_by === 'client' ? 'pill-blue' : 'pill-amber'}">${t.paid_by === 'client' ? 'Mijoz hisobidan' : 'Firma hisobidan'}</span></td>` : ''}
                   <td class="text-[#475569]">${esc(t.note || '—')}</td>
@@ -1605,7 +1817,7 @@ function renderTransactions(el, txType, list, c) {
                     ${canEdit(txType) ? `<button onclick="openTxModal('${txType}','${t.id}')" class="text-xs font-semibold text-[#2563EB] hover:underline mr-3">Tahrir</button>` : ''}
                     ${canDelete(txType) ? `<button onclick="deleteRow('crm_transactions','${t.id}')" class="text-xs font-semibold text-[#DC2626] hover:underline">O'chirish</button>` : ''}
                   </td>
-                </tr>`).join('') : `<tr><td colspan="8" class="text-center text-[#64748B] py-10">Yozuvlar hali kiritilmagan</td></tr>`}
+                </tr>`).join('') : `<tr><td colspan="9" class="text-center text-[#64748B] py-10">Yozuvlar hali kiritilmagan</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1621,6 +1833,7 @@ function humanAuditModule(l) {
   switch (l.table_name) {
     case 'crm_contracts': return "Umumiy ma'lumot (Shartnoma)";
     case 'crm_cases': return 'Ish tafsilotlari';
+    case 'crm_case_actions': return 'Ish harakatlari (Instansiya)';
     case 'crm_hearings': return 'Sud (tergov) kunlari';
     case 'crm_documents':
       if (row.doc_category === 'submitted') return 'Taqdim etilgan (Opis)';
@@ -1644,6 +1857,7 @@ function humanAuditDetail(l) {
   const r = l.new_data || l.old_data || {};
   if (l.table_name === 'crm_contracts') return [r.case_code, r.client_name, r.status].filter(Boolean).join(' • ') || 'Shartnoma pasporti';
   if (l.table_name === 'crm_cases') return [`${r.case_index || 1}-ish`, r.case_type, r.case_number, r.court_name].filter(Boolean).join(' • ');
+  if (l.table_name === 'crm_case_actions') return [r.tegishli_instansiya, r.tayyorlangan_hujjat, r.natijasi].filter(Boolean).join(' • ');
   if (l.table_name === 'crm_hearings') return [r.event_type, fmtDateTime(r.hearing_datetime), r.location_or_link].filter(Boolean).join(' • ');
   if (l.table_name === 'crm_documents') return [r.title, r.file_name || ''].filter(Boolean).join(' • ');
   if (l.table_name === 'crm_parties') return [r.subject_name, r.party_status].filter(Boolean).join(' • ');
@@ -1816,28 +2030,24 @@ async function saveContract(e, id) {
 }
 
 function openCaseModal(id) {
-  const cs = id ? state.bundle.cases.find(x => x.id === id) : { case_index: state.bundle.cases.length + 1 };
-  openModal(id ? `${cs.case_index}-ish tahrirlash` : `Yangi ish (${cs.case_index}-ish)`, `
+  const cs = id ? state.bundle.cases.find(x => x.id === id) : { case_index: state.bundle.cases.length + 1, case_status: 'Jarayonda' };
+  openModal(id ? `${cs.case_index}-ish pasportini tahrirlash` : `Yangi ish (${cs.case_index}-ish)`, `
     <form onsubmit="saveCase(event, '${id || ''}', ${cs.case_index})" class="space-y-3.5 text-xs">
       <div class="grid sm:grid-cols-2 gap-3">
-        <div><label class="font-medium text-[#475569]">Ish raqami</label><input id="c_num" value="${esc(cs.case_number || '')}" class="crm-input mt-1" /></div>
-        <div><label class="font-medium text-[#475569]">Sud / Organ nomi</label><input id="c_court" value="${esc(cs.court_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Ish raqami *</label><input id="c_num" value="${esc(cs.case_number || '')}" placeholder="Masalan: 2-1105-2503/16852" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Ish holati</label><select id="c_case_status" class="crm-input mt-1">${optionsHtml(CATALOGS.caseStatuses, cs.case_status || 'Jarayonda')}</select></div>
+        <div><label class="font-medium text-[#475569]">Order №</label><input id="c_order_num" value="${esc(cs.order_number || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Order sanasi</label><input id="c_order_date" type="date" value="${esc(cs.order_date || '')}" class="crm-input mt-1" /></div>
         <div><label class="font-medium text-[#475569]">Ish turi</label><select id="c_type" class="crm-input mt-1">${optionsHtml(CATALOGS.caseTypes, cs.case_type || 'Fuqarolik')}</select></div>
-        <div><label class="font-medium text-[#475569]">Instansiya</label><select id="c_stage" class="crm-input mt-1">${optionsHtml(CATALOGS.stageStatuses, cs.stage_status || '1-instansiya')}</select></div>
-        <div><label class="font-medium text-[#475569]">Sudya / Tergovchi</label><input id="c_judge" value="${esc(cs.judge_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Joriy bosqich</label><select id="c_stage" class="crm-input mt-1">${optionsHtml(CATALOGS.stageStatuses, cs.stage_status || '1-instansiya')}</select></div>
+        <div><label class="font-medium text-[#475569]">Asosiy sud / Organ</label><input id="c_court" value="${esc(cs.court_name || '')}" class="crm-input mt-1" /></div>
         <div><label class="font-medium text-[#475569]">Qarshi taraf</label><input id="c_opp" value="${esc(cs.opponent_name || '')}" class="crm-input mt-1" /></div>
-        <div><label class="font-medium text-[#475569]">Prokuror / Qo'shimcha</label><input id="c_pros" value="${esc(cs.prosecutor_name || '')}" class="crm-input mt-1" /></div>
-        <div><label class="font-medium text-[#475569]">Ijrochi</label><input id="c_assignee" value="${esc(cs.assignee_name || state.profile.full_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Prokuror</label><input id="c_pros" value="${esc(cs.prosecutor_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Qo'shimcha taraflar</label><input id="c_add_parties" value="${esc(cs.additional_parties || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Mas'ul ijrochi (Advokat)</label><input id="c_assignee" value="${esc(cs.assignee_name || state.profile.full_name || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Sudya</label><input id="c_judge" value="${esc(cs.judge_name || '')}" class="crm-input mt-1" /></div>
       </div>
-      <div><label class="font-medium text-[#475569]">Ish mazmuni</label><textarea id="c_summary" rows="2" class="crm-input mt-1">${esc(cs.case_summary || '')}</textarea></div>
-      <div class="p-3.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] space-y-2.5">
-        <div class="font-semibold text-[#B45309] flex items-center gap-1.5"><i data-lucide="lock" class="w-3.5 h-3.5"></i> Ichki maydonlar (mijozga ko'rinmaydi)</div>
-        <div class="grid sm:grid-cols-2 gap-2.5">
-          <input id="c_sec_name" placeholder="Sud kotibi F.I.Sh." value="${esc(cs.court_secretary_name || '')}" class="crm-input" />
-          <input id="c_sec_phone" placeholder="Sud kotibi telefoni" value="${esc(cs.court_secretary_phone || '')}" class="crm-input" />
-        </div>
-        <textarea id="c_next" rows="2" placeholder="Keyingi harakat (ichki strategiya)" class="crm-input">${esc(cs.next_action_internal || '')}</textarea>
-      </div>
+      <div><label class="font-medium text-[#475569]">Nizo predmeti / Ish mazmuni</label><textarea id="c_summary" rows="2" class="crm-input mt-1">${esc(cs.case_summary || '')}</textarea></div>
       <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
         <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
         <button type="submit" class="btn-primary">Saqlash</button>
@@ -1851,19 +2061,95 @@ async function saveCase(e, id, idx) {
     contract_id: state.activeContractId,
     case_index: idx,
     case_number: document.getElementById('c_num').value.trim(),
+    case_status: document.getElementById('c_case_status').value,
+    order_number: document.getElementById('c_order_num').value.trim(),
+    order_date: document.getElementById('c_order_date').value || null,
     court_name: document.getElementById('c_court').value.trim(),
     case_type: document.getElementById('c_type').value,
     stage_status: document.getElementById('c_stage').value,
     judge_name: document.getElementById('c_judge').value.trim(),
     opponent_name: document.getElementById('c_opp').value.trim(),
     prosecutor_name: document.getElementById('c_pros').value.trim(),
+    additional_parties: document.getElementById('c_add_parties').value.trim(),
     assignee_name: document.getElementById('c_assignee').value.trim(),
     case_summary: document.getElementById('c_summary').value.trim(),
-    court_secretary_name: document.getElementById('c_sec_name').value.trim(),
-    court_secretary_phone: document.getElementById('c_sec_phone').value.trim(),
-    next_action_internal: document.getElementById('c_next').value.trim(),
   };
-  const res = id ? await sb.from('crm_cases').update(payload).eq('id', id) : await sb.from('crm_cases').insert(payload);
+  const res = id
+    ? await sb.from('crm_cases').update(payload).eq('id', id).select('id').single()
+    : await sb.from('crm_cases').insert(payload).select('id').single();
+  if (res.error) return alert('Xatolik: ' + res.error.message);
+  if (res.data?.id) state.activeCaseId = res.data.id;
+  closeModal();
+  await refreshActiveBundle();
+}
+
+function openCaseActionModal(caseId, actionId) {
+  const existing = actionId ? (state.bundle.caseActions || []).find(x => x.id === actionId) : {};
+  const a = existing || {};
+  const nextOrder = (state.bundle.caseActions || []).filter(x => x.case_id === caseId).length + 1;
+  openModal(actionId ? 'Harakat / instansiyani tahrirlash' : 'Yangi harakat / instansiya qo\'shish', `
+    <form onsubmit="saveCaseAction(event, '${caseId}', '${actionId || ''}', ${a.action_order || nextOrder})" class="space-y-3.5 text-xs">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label class="font-medium text-[#475569]">Tegishli instansiya (Sud / Organ) *</label>
+          <input id="ca_court" list="ca_court_list" required value="${esc(a.tegishli_instansiya || '')}" placeholder="Tanlang yoki yozing..." class="crm-input mt-1" />
+          <datalist id="ca_court_list">${CATALOGS.actionCourts.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+        </div>
+        <div>
+          <label class="font-medium text-[#475569]">Tayyorlangan hujjat *</label>
+          <input id="ca_doc" list="ca_doc_list" required value="${esc(a.tayyorlangan_hujjat || '')}" placeholder="Tanlang yoki yozing..." class="crm-input mt-1" />
+          <datalist id="ca_doc_list">${CATALOGS.actionDocTypes.map(d => `<option value="${esc(d)}">`).join('')}</datalist>
+        </div>
+        <div><label class="font-medium text-[#475569]">Topshirilgan vaqti</label><input id="ca_sub_date" type="date" value="${esc(a.topshirilgan_vaqti || '')}" class="crm-input mt-1" /></div>
+        <div><label class="font-medium text-[#475569]">Dedline (Muddat)</label><input id="ca_dl" type="date" value="${esc(a.dedline || '')}" class="crm-input mt-1" /></div>
+        <div>
+          <label class="font-medium text-[#475569]">Natijasi</label>
+          <select id="ca_res" class="crm-input mt-1">
+            <option value="" ${!a.natijasi ? 'selected' : ''}>— Belgilanmagan —</option>
+            <option value="Ko'rib chiqilmoqda" ${a.natijasi === "Ko'rib chiqilmoqda" ? 'selected' : ''}>Ko'rib chiqilmoqda</option>
+            <option value="Ijobiy" ${a.natijasi === 'Ijobiy' ? 'selected' : ''}>Ijobiy</option>
+            <option value="Rad qilingan" ${a.natijasi === 'Rad qilingan' ? 'selected' : ''}>Rad qilingan</option>
+          </select>
+        </div>
+        <div><label class="font-medium text-[#475569]">Sudlov tarkibi / Sudya</label><input id="ca_judge" value="${esc(a.sudlov_tarkibi_sudya || '')}" class="crm-input mt-1" /></div>
+      </div>
+      <div><label class="font-medium text-[#475569]">Mazmuni</label><textarea id="ca_mazmuni" rows="2" class="crm-input mt-1">${esc(a.mazmuni || '')}</textarea></div>
+      <div><label class="font-medium text-[#475569]">Izoh / Reja</label><textarea id="ca_izoh" rows="2" placeholder="Masalan: Keyingi bosqich rejasi..." class="crm-input mt-1">${esc(a.izoh || '')}</textarea></div>
+      <div class="p-3.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] space-y-2.5">
+        <div class="font-semibold text-[#B45309] flex items-center gap-1.5"><i data-lucide="lock" class="w-3.5 h-3.5"></i> Ichki ma'lumotlar (mijozga ko'rinmaydi)</div>
+        <div class="grid sm:grid-cols-2 gap-2.5">
+          <input id="ca_kotib" placeholder="Sud kotibi F.I.Sh." value="${esc(a.sud_kotibi || '')}" class="crm-input" />
+          <input id="ca_tel" placeholder="+998 ..." value="${esc(a.tel_raqami || '')}" class="crm-input" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
+        <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
+        <button type="submit" class="btn-primary">Saqlash</button>
+      </div>
+    </form>`);
+}
+
+async function saveCaseAction(e, caseId, actionId, orderNum) {
+  e.preventDefault();
+  const payload = {
+    contract_id: state.activeContractId,
+    case_id: caseId,
+    action_order: orderNum,
+    tegishli_instansiya: document.getElementById('ca_court').value.trim(),
+    tayyorlangan_hujjat: document.getElementById('ca_doc').value.trim(),
+    mazmuni: document.getElementById('ca_mazmuni').value.trim(),
+    topshirilgan_vaqti: document.getElementById('ca_sub_date').value || null,
+    dedline: document.getElementById('ca_dl').value || null,
+    natijasi: document.getElementById('ca_res').value,
+    izoh: document.getElementById('ca_izoh').value.trim(),
+    sudlov_tarkibi_sudya: document.getElementById('ca_judge').value.trim(),
+    sud_kotibi: document.getElementById('ca_kotib').value.trim(),
+    tel_raqami: document.getElementById('ca_tel').value.trim(),
+    created_by: state.user.id,
+  };
+  const res = actionId
+    ? await sb.from('crm_case_actions').update(payload).eq('id', actionId)
+    : await sb.from('crm_case_actions').insert(payload);
   if (res.error) return alert('Xatolik: ' + res.error.message);
   closeModal();
   await refreshActiveBundle();
@@ -2038,8 +2324,10 @@ function openTxModal(txType, id) {
   const t = id ? state.bundle.transactions.find(x => x.id === id) : {};
   const isIncome = txType === 'income';
   const methods = isIncome ? CATALOGS.incomePaymentMethods : CATALOGS.expensePaymentMethods;
+  const caseOpts = `<option value="">— Umumiy shartnoma bo'yicha —</option>` + (state.bundle?.cases || []).map(cs => `<option value="${cs.id}" ${cs.id === t.case_id ? 'selected' : ''}>${cs.case_index}-ish${cs.case_number ? ' • ' + esc(cs.case_number) : ''}</option>`).join('');
   openModal(isIncome ? "To'lov (Kirim)" : 'Xarajat (Chiqim)', `
     <form onsubmit="saveTx(event, '${txType}', '${id || ''}')" class="space-y-3.5 text-xs">
+      <div><label class="font-medium text-[#475569]">Tegishli ish (Ixtiyoriy)</label><select id="t_case" class="crm-input mt-1">${caseOpts}</select></div>
       <div class="grid sm:grid-cols-2 gap-3">
         <div><label class="font-medium text-[#475569]">Summa *</label><input id="t_amt" type="number" required value="${esc(t.amount || '')}" class="crm-input mt-1" /></div>
         <div><label class="font-medium text-[#475569]">Valyuta</label><select id="t_cur" class="crm-input mt-1">${optionsHtml(CATALOGS.currencies, t.currency || state.bundle.contract.currency || 'UZS')}</select></div>
@@ -2063,6 +2351,7 @@ async function saveTx(e, txType, id) {
   e.preventDefault();
   const payload = {
     contract_id: state.activeContractId,
+    case_id: document.getElementById('t_case').value || null,
     tx_type: txType,
     amount: Number(document.getElementById('t_amt').value || 0),
     currency: document.getElementById('t_cur').value,
@@ -2101,13 +2390,24 @@ function exportCurrentContractExcel() {
   ]);
   XLSX.utils.book_append_sheet(wb, s1, "umumiy ma'lumot");
 
-  const s2 = XLSX.utils.aoa_to_sheet([
-    ['2. ISH TAFSILOTLARI VA PROTSESSUAL ISHTIROKCHILAR (1-ISH)'],
-    ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
-    ['№', 'Ish raqami', 'Tegishliligi (Sud / Organ)', 'Ish turi', 'Sudlov tarkibi / Sudya', 'Sud kotibi', 'Tel raqami', 'Qarshi taraf', 'Ish mazmuni', 'Prokuror', "Qo'shimcha taraflar", 'Holati', 'Keyingi harakat', 'Ijrochi'],
-    ...b.cases.map((x, i) => [i + 1, x.case_number, x.court_name, x.case_type, x.judge_name, x.court_secretary_name, x.court_secretary_phone, x.opponent_name, x.case_summary, x.prosecutor_name, x.additional_parties, x.stage_status, x.next_action_internal, x.assignee_name]),
-  ]);
-  XLSX.utils.book_append_sheet(wb, s2, '1-ish');
+  if (b.cases.length) {
+    for (const cs of b.cases) {
+      const acts = (b.caseActions || []).filter(a => a.case_id === cs.id);
+      const sheetRows = [
+        [`2. ISH TAFSILOTLARI VA HARAKATLAR TARIXI (${cs.case_index}-ISH)`],
+        ['YANN Advokatlik Firmasi — Mijoz va ish yuritish boshqaruv tizimi'],
+        ['Ish raqami:', cs.case_number || '—', 'Order № va sanasi:', `${cs.order_number || '—'} (${fmtDate(cs.order_date)})`, 'Ish holati:', cs.case_status || 'Jarayonda'],
+        ['Nizo predmeti:', cs.case_summary || '—', 'Qarshi taraf:', cs.opponent_name || '—', 'Prokuror:', cs.prosecutor_name || '—'],
+        ["Qo'shimcha taraflar:", cs.additional_parties || '—', "Mas'ul ijrochi:", cs.assignee_name || '—', 'Ish turi:', cs.case_type || '—'],
+        [],
+        ['№', 'Tegishli instansiya', 'Tayyorlangan hujjat', 'Mazmuni', 'Topshirilgan vaqti', 'Dedline', 'Natijasi', 'Izoh / Reja', 'Sudlov tarkibi / Sudya', 'Sud kotibi', 'Tel raqami'],
+        ...acts.map((a, i) => [i + 1, a.tegishli_instansiya, a.tayyorlangan_hujjat, a.mazmuni, fmtDate(a.topshirilgan_vaqti), fmtDate(a.dedline), a.natijasi || 'Belgilanmagan', a.izoh, a.sudlov_tarkibi_sudya, a.sud_kotibi, a.tel_raqami]),
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheetRows), `${cs.case_index}-ish`);
+    }
+  } else {
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['2. ISH TAFSILOTLARI'], ['Ishlar kiritilmagan']]), '1-ish');
+  }
 
   const caseLabelMap = Object.fromEntries(
     b.cases.map(cs => {

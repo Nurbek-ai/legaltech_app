@@ -119,6 +119,39 @@ class CrmCatalogs {
     'Notarial xarajat',
     'Boshqa',
   ];
+
+  static const List<String> caseStatuses = <String>[
+    'Jarayonda',
+    'Yakunlangan',
+  ];
+
+  static const List<String> actionCourts = <String>[
+    'FIB Yuqori Chirchiq tumanlararo sudi',
+    "FIB Mirzo Ulug'bek tumanlararo sudi",
+    'Toshkent viloyat sudi',
+    'Toshkent shahar sudi',
+    'Toshkent tumanlararo iqtisodiy sudi',
+    "Toshkent tumanlararo ma'muriy sudi",
+    "O'zR Oliy sudi",
+  ];
+
+  static const List<String> actionDocTypes = <String>[
+    "Da'vo arizasi",
+    'Iltimosnoma',
+    'Apellyatsiya shikoyati',
+    'Taftish shikoyati',
+    'Rayosat arizasi',
+    "Yangi ochilgan holat bo'yicha ariza",
+    "E'tiroz (Otziv)",
+    'Boshqa',
+  ];
+
+  static const List<String> actionResults = <String>[
+    '',
+    'Ijobiy',
+    'Rad qilingan',
+    "Ko'rib chiqilmoqda",
+  ];
 }
 
 /// Role-based UI permission flags derived strictly from the DOCX RBAC matrix
@@ -383,6 +416,9 @@ class CrmCase {
     required this.contractId,
     this.caseIndex = 1,
     this.caseNumber = '',
+    this.orderNumber = '',
+    this.orderDate,
+    this.caseStatus = 'Jarayonda',
     this.courtName = '',
     this.caseType = 'Fuqarolik',
     this.judgeName = '',
@@ -403,6 +439,9 @@ class CrmCase {
   final String contractId;
   final int caseIndex;
   final String caseNumber;
+  final String orderNumber;
+  final DateTime? orderDate;
+  final String caseStatus;
   final String courtName;
   final String caseType;
   final String judgeName;
@@ -426,6 +465,9 @@ class CrmCase {
       contractId: (map['contract_id']?.toString() ?? '').trim(),
       caseIndex: (map['case_index'] as num?)?.toInt() ?? 1,
       caseNumber: (map['case_number']?.toString() ?? '').trim(),
+      orderNumber: (map['order_number']?.toString() ?? '').trim(),
+      orderDate: _parseDate(map['order_date']),
+      caseStatus: (map['case_status']?.toString() ?? 'Jarayonda').trim(),
       courtName: (map['court_name']?.toString() ?? '').trim(),
       caseType: (map['case_type']?.toString() ?? 'Fuqarolik').trim(),
       judgeName: (map['judge_name']?.toString() ?? '').trim(),
@@ -450,6 +492,9 @@ class CrmCase {
         'contract_id': contractId,
         'case_index': caseIndex,
         'case_number': caseNumber,
+        'order_number': orderNumber,
+        'order_date': _formatSqlDate(orderDate),
+        'case_status': caseStatus,
         'court_name': courtName,
         'case_type': caseType,
         'judge_name': judgeName,
@@ -465,6 +510,97 @@ class CrmCase {
           'assignee_id': assigneeId,
         'assignee_name': assigneeName,
         'case_progress_key': caseProgressKey,
+      };
+}
+
+// ----------------------------------------------------------------------------
+// LEVEL 3: Case_Actions (`crm_case_actions` / `crm_case_actions_client_view`)
+// ----------------------------------------------------------------------------
+class CrmCaseAction {
+  const CrmCaseAction({
+    required this.id,
+    required this.contractId,
+    required this.caseId,
+    this.actionOrder = 1,
+    this.tegishliInstansiya = '',
+    this.tayyorlanganHujjat = '',
+    this.mazmuni = '',
+    this.topshirilganVaqti,
+    this.dedline,
+    this.natijasi = '',
+    this.izoh = '',
+    this.sudlovTarkibiSudya = '',
+    this.sudKotibi = '',
+    this.telRaqami = '',
+  });
+
+  final String id;
+  final String contractId;
+  final String caseId;
+  final int actionOrder;
+  final String tegishliInstansiya;
+  final String tayyorlanganHujjat;
+  final String mazmuni;
+  final DateTime? topshirilganVaqti;
+  final DateTime? dedline;
+  final String natijasi; // '' | 'Ijobiy' | 'Rad qilingan' | "Ko'rib chiqilmoqda"
+  final String izoh;
+  final String sudlovTarkibiSudya;
+  final String sudKotibi; // Internal only
+  final String telRaqami; // Internal only
+
+  bool get isResolved => natijasi == 'Ijobiy' || natijasi == 'Rad qilingan';
+
+  int? get daysRemaining {
+    if (dedline == null) return null;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final d = DateTime(dedline!.year, dedline!.month, dedline!.day);
+    return d.difference(today).inDays;
+  }
+
+  String get deadlineAlertLevel {
+    if (dedline == null || isResolved) return 'normal';
+    final days = daysRemaining!;
+    if (days < 0 || natijasi.isEmpty) return 'red';
+    if (days <= 3) return 'yellow';
+    return 'normal';
+  }
+
+  factory CrmCaseAction.fromJson(Map<String, dynamic> map) {
+    return CrmCaseAction(
+      id: (map['id']?.toString() ?? '').trim(),
+      contractId: (map['contract_id']?.toString() ?? '').trim(),
+      caseId: (map['case_id']?.toString() ?? '').trim(),
+      actionOrder: (map['action_order'] as num?)?.toInt() ?? 1,
+      tegishliInstansiya: (map['tegishli_instansiya']?.toString() ?? '').trim(),
+      tayyorlanganHujjat: (map['tayyorlangan_hujjat']?.toString() ?? '').trim(),
+      mazmuni: (map['mazmuni']?.toString() ?? '').trim(),
+      topshirilganVaqti: _parseDate(map['topshirilgan_vaqti']),
+      dedline: _parseDate(map['dedline']),
+      natijasi: (map['natijasi']?.toString() ?? '').trim(),
+      izoh: (map['izoh']?.toString() ?? '').trim(),
+      sudlovTarkibiSudya:
+          (map['sudlov_tarkibi_sudya']?.toString() ?? '').trim(),
+      sudKotibi: (map['sud_kotibi']?.toString() ?? '').trim(),
+      telRaqami: (map['tel_raqami']?.toString() ?? '').trim(),
+    );
+  }
+
+  Map<String, dynamic> toWriteJson() => <String, dynamic>{
+        'contract_id': contractId,
+        'case_id': caseId,
+        'action_order': actionOrder,
+        'tegishli_instansiya': tegishliInstansiya,
+        'tayyorlangan_hujjat': tayyorlanganHujjat,
+        'mazmuni': mazmuni,
+        'topshirilgan_vaqti': _formatSqlDate(topshirilganVaqti),
+        'dedline': _formatSqlDate(dedline),
+        'natijasi': natijasi,
+        'izoh': izoh,
+        'sudlov_tarkibi_sudya': sudlovTarkibiSudya,
+        'sud_kotibi': sudKotibi,
+        'tel_raqami': telRaqami,
       };
 }
 
@@ -797,6 +933,7 @@ class CrmTransaction {
   const CrmTransaction({
     required this.id,
     required this.contractId,
+    this.caseId,
     required this.txType, // 'income' | 'expense'
     required this.amount,
     this.currency = 'UZS',
@@ -811,6 +948,7 @@ class CrmTransaction {
 
   final String id;
   final String contractId;
+  final String? caseId;
   final String txType;
   final double amount;
   final String currency;
@@ -831,6 +969,7 @@ class CrmTransaction {
     return CrmTransaction(
       id: (map['id']?.toString() ?? '').trim(),
       contractId: (map['contract_id']?.toString() ?? '').trim(),
+      caseId: map['case_id']?.toString(),
       txType: (map['tx_type']?.toString() ?? 'income').trim(),
       amount: _parseDouble(map['amount']),
       currency: (map['currency']?.toString() ?? 'UZS').trim(),
@@ -846,6 +985,7 @@ class CrmTransaction {
 
   Map<String, dynamic> toWriteJson() => <String, dynamic>{
         'contract_id': contractId,
+        'case_id': (caseId != null && caseId!.isNotEmpty) ? caseId : null,
         'tx_type': txType,
         'amount': amount,
         'currency': currency,

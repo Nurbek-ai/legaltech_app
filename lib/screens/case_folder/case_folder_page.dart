@@ -63,6 +63,7 @@ class CaseFolderPage extends StatefulWidget {
 }
 
 class _CaseFolderPageState extends State<CaseFolderPage> {
+  String? _selectedCaseId;
   CrmDocCategory _docFilter = CrmDocCategory.prepared;
   bool _showExpenseTab = false;
 
@@ -458,172 +459,376 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
   }
 
   // --------------------------------------------------------------------------
-  // TAB 2: ISHLARIM (MODULE 2 — 1-ish, 2-ish...)
+  // TAB 2: ISHLARIM (MODULE 2 — 3-DARAJALI: 1-ish, 2-ish -> Case_Actions)
   // --------------------------------------------------------------------------
   Widget _buildCasesTab(CrmBundle bundle) {
     final c = bundle.contract;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: <Widget>[
-        if (_perms.canCreateOrEditCase)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: YanColors.primaryBlue,
-                foregroundColor: YanColors.white,
+    if (bundle.cases.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          if (_perms.canCreateOrEditCase)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: YanColors.primaryBlue,
+                  foregroundColor: YanColors.white,
+                ),
+                onPressed: () => showCaseEditorSheet(
+                  context,
+                  contractId: c.id,
+                  nextCaseIndex: 1,
+                ),
+                icon: const Icon(CupertinoIcons.add),
+                label: const Text("1-ishni qo'shish"),
               ),
-              onPressed: () => showCaseEditorSheet(
-                context,
-                contractId: c.id,
-                nextCaseIndex: bundle.cases.length + 1,
-              ),
-              icon: const Icon(CupertinoIcons.add),
-              label: const Text("Yangi ish qo'shish (1-ish, 2-ish...)"),
             ),
-          ),
-        if (bundle.cases.isEmpty)
           const _EmptyState(
             icon: CupertinoIcons.briefcase,
             text: "Hozircha sud yoki tergov ishlari kiritilmagan.",
           ),
-        for (final item in bundle.cases) ...<Widget>[
+        ],
+      );
+    }
+
+    final selectedCase = bundle.cases.firstWhere(
+      (cs) => cs.id == _selectedCaseId,
+      orElse: () => bundle.cases.first,
+    );
+    final actions = bundle.caseActions
+        .where((a) => a.caseId == selectedCase.id)
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        // Level 2 selector chips (1-ish, 2-ish, ...)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: <Widget>[
+              for (final cs in bundle.cases) ...<Widget>[
+                ChoiceChip(
+                  selected: cs.id == selectedCase.id,
+                  label: Text(
+                    '${cs.displayLabel}${cs.caseNumber.isNotEmpty ? ' • ${cs.caseNumber}' : ''}',
+                  ),
+                  selectedColor: YanColors.primaryNavy,
+                  labelStyle: TextStyle(
+                    color: cs.id == selectedCase.id
+                        ? YanColors.white
+                        : YanColors.primaryNavy,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                  onSelected: (_) => setState(() => _selectedCaseId = cs.id),
+                ),
+                const SizedBox(width: 8),
+              ],
+              if (_perms.canCreateOrEditCase)
+                ActionChip(
+                  avatar: const Icon(CupertinoIcons.add, size: 16),
+                  label: const Text("Yangi ish"),
+                  onPressed: () => showCaseEditorSheet(
+                    context,
+                    contractId: c.id,
+                    nextCaseIndex: bundle.cases.length + 1,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Fixed Case Header Card
+        _CardBox(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  _StatusPill(
+                    label: selectedCase.displayLabel,
+                    color: YanColors.primaryNavy,
+                  ),
+                  const SizedBox(width: 6),
+                  _StatusPill(
+                    label: selectedCase.caseStatus,
+                    color: selectedCase.caseStatus == 'Yakunlangan'
+                        ? YanColors.successGreen
+                        : YanColors.primaryBlue,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      selectedCase.caseNumber.isNotEmpty
+                          ? '№ ${selectedCase.caseNumber}'
+                          : selectedCase.caseType,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: YanColors.primaryNavy,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (selectedCase.orderNumber.isNotEmpty ||
+                  selectedCase.orderDate != null)
+                _KvRow(
+                  'Order № / sana',
+                  '${selectedCase.orderNumber.isNotEmpty ? '№ ${selectedCase.orderNumber}' : '—'}${selectedCase.orderDate != null ? ' (${formatCrmDate(selectedCase.orderDate!)})' : ''}',
+                ),
+              _KvRow('Ish turi', selectedCase.caseType),
+              if (selectedCase.courtName.isNotEmpty)
+                _KvRow('Asosiy sud / Organ', selectedCase.courtName),
+              if (selectedCase.opponentName.isNotEmpty)
+                _KvRow('Qarshi taraf', selectedCase.opponentName),
+              if (selectedCase.prosecutorName.isNotEmpty)
+                _KvRow('Prokuror', selectedCase.prosecutorName),
+              if (selectedCase.additionalParties.isNotEmpty)
+                _KvRow("Qo'shimcha taraflar", selectedCase.additionalParties),
+              if (selectedCase.assigneeName.isNotEmpty)
+                _KvRow("Mas'ul ijrochi", selectedCase.assigneeName),
+              if (selectedCase.caseSummary.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 6),
+                Text(
+                  selectedCase.caseSummary,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: YanColors.mutedText,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => CaseProgressStepperPage(
+                              advocateId: c.advocateId ?? '',
+                              clientId: c.clientId ?? '',
+                              peerName: c.clientName,
+                              caseTitle:
+                                  '${selectedCase.displayLabel} ${selectedCase.caseNumber}'
+                                      .trim(),
+                              isAdvocate: _perms.isStaff,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                          CupertinoIcons.list_bullet_below_rectangle,
+                          size: 16),
+                      label: const Text('Bosqichlar'),
+                    ),
+                  ),
+                  if (_perms.canCreateOrEditCase)
+                    IconButton(
+                      icon: const Icon(CupertinoIcons.pencil,
+                          color: YanColors.primaryBlue),
+                      onPressed: () => showCaseEditorSheet(
+                        context,
+                        contractId: c.id,
+                        nextCaseIndex: selectedCase.caseIndex,
+                        existing: selectedCase,
+                      ),
+                    ),
+                  if (_perms.canDeleteCase)
+                    IconButton(
+                      icon: const Icon(CupertinoIcons.trash,
+                          color: YanColors.destructiveRed),
+                      onPressed: () async => _showSnack(
+                        await CrmRepository.instance
+                            .deleteCase(c.id, selectedCase.id),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Level 3: Case_Actions Header + Add Button
+        Row(
+          children: <Widget>[
+            const Expanded(
+              child: Text(
+                'Protsessual harakatlar (Instansiyalar)',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: YanColors.primaryNavy,
+                ),
+              ),
+            ),
+            if (_perms.canCreateOrEditCase)
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: YanColors.primaryBlue,
+                  foregroundColor: YanColors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+                onPressed: () => showCaseActionEditorSheet(
+                  context,
+                  contractId: c.id,
+                  caseId: selectedCase.id,
+                  nextOrder: actions.length + 1,
+                ),
+                icon: const Icon(CupertinoIcons.add, size: 16),
+                label: const Text('Yangi harakat'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        if (actions.isEmpty)
+          const _EmptyState(
+            icon: CupertinoIcons.doc_text_search,
+            text: "Ushbu ish bo'yicha harakatlar hali kiritilmagan.",
+          ),
+
+        for (final a in actions) ...<Widget>[
           _CardBox(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    _StatusPill(
-                      label: item.displayLabel,
-                      color: YanColors.primaryNavy,
-                    ),
-                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        item.caseNumber.isNotEmpty
-                            ? '№ ${item.caseNumber}'
-                            : item.caseType,
+                        a.tegishliInstansiya,
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
+                          fontSize: 14,
                           color: YanColors.primaryNavy,
                         ),
                       ),
                     ),
                     _StatusPill(
-                      label: item.stageStatus,
-                      color: YanColors.primaryBlue,
+                      label: a.natijasi.isNotEmpty
+                          ? a.natijasi
+                          : 'Belgilanmagan',
+                      color: a.natijasi == 'Ijobiy'
+                          ? YanColors.successGreen
+                          : (a.natijasi == "Ko'rib chiqilmoqda"
+                              ? const Color(0xFFD97706)
+                              : YanColors.destructiveRed),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                _KvRow('Ish turi', item.caseType),
-                if (item.courtName.isNotEmpty)
-                  _KvRow('Sud / Organ', item.courtName),
-                if (item.judgeName.isNotEmpty) _KvRow('Sudya', item.judgeName),
-                if (item.opponentName.isNotEmpty)
-                  _KvRow('Qarshi taraf', item.opponentName),
-                if (item.prosecutorName.isNotEmpty)
-                  _KvRow('Prokuror', item.prosecutorName),
-                if (item.assigneeName.isNotEmpty)
-                  _KvRow('Ijrochi', item.assigneeName),
-                if (item.caseSummary.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 6),
-                  Text(
-                    item.caseSummary,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: YanColors.mutedText,
+                const SizedBox(height: 6),
+                if (a.tayyorlanganHujjat.isNotEmpty)
+                  _KvRow('Hujjat', a.tayyorlanganHujjat),
+                if (a.mazmuni.isNotEmpty) _KvRow('Mazmuni', a.mazmuni),
+                if (a.topshirilganVaqti != null)
+                  _KvRow(
+                      'Topshirilgan', formatCrmDate(a.topshirilganVaqti!)),
+                if (a.dedline != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: <Widget>[
+                        const SizedBox(
+                          width: 120,
+                          child: Text(
+                            'Dedline',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: YanColors.mutedText,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: a.deadlineAlertLevel == 'red'
+                                ? const Color(0xFFFEF2F2)
+                                : (a.deadlineAlertLevel == 'yellow'
+                                    ? const Color(0xFFFFFBEB)
+                                    : const Color(0xFFF1F5F9)),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            formatCrmDate(a.dedline!),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: a.deadlineAlertLevel == 'red'
+                                  ? YanColors.destructiveRed
+                                  : (a.deadlineAlertLevel == 'yellow'
+                                      ? const Color(0xFFD97706)
+                                      : YanColors.primaryNavy),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-                // Staff-only internal block (never populated or shown for clients)
+                if (a.izoh.isNotEmpty) _KvRow('Izoh / Reja', a.izoh),
+                if (a.sudlovTarkibiSudya.isNotEmpty)
+                  _KvRow('Sudya', a.sudlovTarkibiSudya),
                 if (_perms.canViewInternalCaseFields &&
-                    (item.courtSecretaryName.isNotEmpty ||
-                        item.courtSecretaryPhone.isNotEmpty ||
-                        item.nextActionInternal.isNotEmpty)) ...<Widget>[
-                  const SizedBox(height: 10),
+                    (a.sudKotibi.isNotEmpty ||
+                        a.telRaqami.isNotEmpty)) ...<Widget>[
+                  const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFF8E6),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: const Color(0xFFFFD580)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const Text(
-                          "Ichki ma'lumot (mijozga ko'rinmaydi)",
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFFB45309),
-                          ),
-                        ),
-                        if (item.courtSecretaryName.isNotEmpty ||
-                            item.courtSecretaryPhone.isNotEmpty)
-                          _KvRow(
-                            'Sud kotibi',
-                            '${item.courtSecretaryName} ${item.courtSecretaryPhone}'
-                                .trim(),
-                          ),
-                        if (item.nextActionInternal.isNotEmpty)
-                          _KvRow('Keyingi harakat', item.nextActionInternal),
+                        if (a.sudKotibi.isNotEmpty)
+                          _KvRow('Sud kotibi', a.sudKotibi),
+                        if (a.telRaqami.isNotEmpty)
+                          _KvRow('Tel raqami', a.telRaqami),
                       ],
                     ),
                   ),
                 ],
-                const SizedBox(height: 10),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => CaseProgressStepperPage(
-                                advocateId: c.advocateId ?? '',
-                                clientId: c.clientId ?? '',
-                                peerName: c.clientName,
-                                caseTitle:
-                                    '${item.displayLabel} ${item.caseNumber}'.trim(),
-                                isAdvocate: _perms.isStaff,
-                              ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(CupertinoIcons.list_bullet_below_rectangle,
-                            size: 16),
-                        label: const Text('Bosqichlar'),
-                      ),
-                    ),
-                    if (_perms.canCreateOrEditCase)
-                      IconButton(
-                        icon: const Icon(CupertinoIcons.pencil,
-                            color: YanColors.primaryBlue),
-                        onPressed: () => showCaseEditorSheet(
-                          context,
-                          contractId: c.id,
-                          nextCaseIndex: item.caseIndex,
-                          existing: item,
+                if (_perms.canCreateOrEditCase || _perms.canDeleteCase)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: <Widget>[
+                      if (_perms.canCreateOrEditCase)
+                        IconButton(
+                          icon: const Icon(CupertinoIcons.pencil,
+                              size: 18, color: YanColors.primaryBlue),
+                          onPressed: () => showCaseActionEditorSheet(
+                            context,
+                            contractId: c.id,
+                            caseId: selectedCase.id,
+                            nextOrder: a.actionOrder,
+                            existing: a,
+                          ),
                         ),
-                      ),
-                    if (_perms.canDeleteCase)
-                      IconButton(
-                        icon: const Icon(CupertinoIcons.trash,
-                            color: YanColors.destructiveRed),
-                        onPressed: () async => _showSnack(
-                          await CrmRepository.instance.deleteCase(c.id, item.id),
+                      if (_perms.canDeleteCase)
+                        IconButton(
+                          icon: const Icon(CupertinoIcons.trash,
+                              size: 18, color: YanColors.destructiveRed),
+                          onPressed: () async => _showSnack(
+                            await CrmRepository.instance
+                                .deleteCaseAction(c.id, a.id),
+                          ),
                         ),
-                      ),
-                  ],
-                ),
+                    ],
+                  ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
         ],
       ],
     );
@@ -971,6 +1176,7 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
               contractId: c.id,
               txType: _showExpenseTab ? 'expense' : 'income',
               defaultCurrency: c.currency,
+              availableCases: bundle.cases,
             ),
             icon: const Icon(CupertinoIcons.add),
             label: Text(
@@ -1017,6 +1223,16 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
                   ],
                 ),
                 const SizedBox(height: 6),
+                if (tx.caseId != null &&
+                    bundle.cases.any((cs) => cs.id == tx.caseId))
+                  _KvRow(
+                    'Tegishli ish',
+                    () {
+                      final cs = bundle.cases
+                          .firstWhere((x) => x.id == tx.caseId);
+                      return '${cs.displayLabel}${cs.caseNumber.isNotEmpty ? ' • ${cs.caseNumber}' : ''}';
+                    }(),
+                  ),
                 if (tx.expenseCategory.isNotEmpty)
                   _KvRow('Xarajat turi', tx.expenseCategory),
                 if (tx.paymentMethod.isNotEmpty)
@@ -1050,6 +1266,7 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
                           contractId: c.id,
                           txType: tx.txType,
                           defaultCurrency: c.currency,
+                          availableCases: bundle.cases,
                           existing: tx,
                         ),
                       ),
