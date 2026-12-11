@@ -23,6 +23,8 @@ import 'screens/case_folder/case_folder_page.dart';
 import 'screens/bosh_sahifa_page.dart';
 import 'services/consultation_service.dart';
 import 'services/contract_link_service.dart';
+import 'screens/e2ee_pin_sheet.dart';
+import 'services/e2ee_service.dart';
 import 'services/push_notification_service.dart';
 import 'screens/profil_page.dart';
 import 'screens/services/alimony_claim_page.dart';
@@ -213,6 +215,7 @@ class _AppPinLockScreenState extends State<AppPinLockScreen> {
   Future<void> _switchToPasswordLogin() async {
     try {
       await PushNotificationService.instance.clearCurrentUserToken();
+      E2eeService.instance.clearSessionCache();
       await Supabase.instance.client.auth.signOut();
     } catch (_) {}
     userProfile.value = userProfile.value.copyWith(clearPinCode: true);
@@ -6912,6 +6915,47 @@ class _YanE2eeCryptoEngine {
     return plain;
   }
 
+  /// Zero-Knowledge E2EEv2 text encryption (X25519 + HKDF-SHA256 + ChaCha20-Poly1305).
+  /// Falls back to legacy E2EEv1 only if the peer has not yet upgraded to E2EEv2.
+  static Future<String> encryptAsync(String plaintext, String roomKey) async {
+    if (plaintext.startsWith(E2eeService.v2TextPrefix) ||
+        plaintext.startsWith(_prefix)) {
+      return plaintext;
+    }
+    final v2 = await E2eeService.instance.encryptTextV2(plaintext, roomKey);
+    if (v2 != null) return v2;
+    return encrypt(plaintext, roomKey);
+  }
+
+  /// Decrypts E2EEv2 (ChaCha20-Poly1305) or falls back to read-only E2EEv1.
+  static Future<String> decryptAsync(String payload, String roomKey) async {
+    if (payload.startsWith(E2eeService.v2TextPrefix)) {
+      final v2 = await E2eeService.instance.decryptTextV2(payload, roomKey);
+      return v2 ?? payload;
+    }
+    return decrypt(payload, roomKey);
+  }
+
+  /// Zero-Knowledge E2EEv2 binary file encryption (`YANE2EE2`).
+  static Future<Uint8List> encryptBytesAsync(
+    List<int> plainBytes,
+    String roomKey,
+  ) async {
+    final v2 = await E2eeService.instance.encryptBytesV2(plainBytes, roomKey);
+    if (v2 != null) return v2;
+    return encryptBytes(plainBytes, roomKey);
+  }
+
+  /// Decrypts `YANE2EE2` (ChaCha20-Poly1305) or legacy `YANE2EE1` files.
+  static Future<Uint8List> decryptBytesAsync(
+    Uint8List rawBytes,
+    String roomKey,
+  ) async {
+    final v2 = await E2eeService.instance.decryptBytesV2(rawBytes, roomKey);
+    if (v2 != null) return v2;
+    return decryptBytes(rawBytes, roomKey);
+  }
+
   static Map<String, dynamic> decodeProfileEnvelope(String? rawPublicKey) {
     if (rawPublicKey == null || !rawPublicKey.contains(_envelopeSeparator)) {
       return <String, dynamic>{
@@ -7325,6 +7369,67 @@ class _ChatMessageItem {
             ),
     );
   }
+
+  Future<Map<String, dynamic>> toServerJsonAsync(String roomKey) async {
+    final rawMediaMeta = mediaMeta;
+    final cipher = (encryptedCiphertext.isNotEmpty &&
+            encryptedCiphertext.startsWith(E2eeService.v2TextPrefix))
+        ? encryptedCiphertext
+        : await _YanE2eeCryptoEngine.encryptAsync(text, roomKey);
+    return <String, dynamic>{
+      'id': id,
+      'room_key': roomKey,
+      'sender_id': senderId,
+      'receiver_id': receiverId,
+      'sender_name': senderName,
+      'encrypted_content': cipher,
+      'media_type': mediaType.name,
+      'media_meta': rawMediaMeta == null
+          ? null
+          : await _YanE2eeCryptoEngine.encryptAsync(rawMediaMeta, roomKey),
+      'is_seen': isSeen,
+      'sent_at': sentAt.toIso8601String(),
+      'seen_at': seenAt?.toIso8601String(),
+    };
+  }
+
+  static Future<_ChatMessageItem> fromServerJsonAsync(
+    Map<String, dynamic> map,
+    String roomKey,
+  ) async {
+    final rawCipher =
+        map['encrypted_content']?.toString() ?? map['content']?.toString() ?? '';
+    final decryptedText = await _YanE2eeCryptoEngine.decryptAsync(
+      rawCipher,
+      roomKey,
+    );
+    final mediaName = map['media_type']?.toString() ?? 'text';
+    final resolvedMedia = _ChatMediaType.values.firstWhere(
+      (e) => e.name == mediaName,
+      orElse: () => _ChatMediaType.text,
+    );
+    final rawMeta = map['media_meta'];
+    final decryptedMeta = rawMeta == null
+        ? null
+        : await _YanE2eeCryptoEngine.decryptAsync(rawMeta.toString(), roomKey);
+    return _ChatMessageItem(
+      id: map['id']?.toString() ??
+          'MSG-${DateTime.now().microsecondsSinceEpoch}',
+      senderId: map['sender_id']?.toString() ?? '',
+      receiverId: map['receiver_id']?.toString() ?? '',
+      senderName: map['sender_name']?.toString() ?? 'Foydalanuvchi',
+      text: decryptedText,
+      encryptedCiphertext: rawCipher,
+      sentAt: DateTime.tryParse(
+            map['sent_at']?.toString() ?? map['created_at']?.toString() ?? '',
+          )?.toLocal() ??
+          DateTime.now(),
+      isSeen: map['is_seen'] == true,
+      seenAt: DateTime.tryParse(map['seen_at']?.toString() ?? '')?.toLocal(),
+      mediaType: resolvedMedia,
+      mediaMeta: decryptedMeta,
+    );
+  }
 }
 
 class AdvocateClientChatPage extends StatefulWidget {
@@ -7493,8 +7598,9 @@ class AdvocateClientChatPage extends StatefulWidget {
       }
     } catch (_) {}
 
+    await E2eeService.instance.prepareRoomKey(roomKey, peerUserId);
     for (final m in newMessages) {
-      final serverMap = m.toServerJson(roomKey);
+      final serverMap = await m.toServerJsonAsync(roomKey);
       existingById[m.id] = serverMap;
     }
 
@@ -7587,7 +7693,8 @@ class AdvocateClientChatPage extends StatefulWidget {
       }
     } catch (_) {}
 
-    final serverMap = bookingMsg.toServerJson(roomKey);
+    await E2eeService.instance.prepareRoomKey(roomKey, peerUserId);
+    final serverMap = await bookingMsg.toServerJsonAsync(roomKey);
     existingById[bookingMsg.id] = serverMap;
     final mergedList = existingById.values.toList();
     try {
@@ -7676,7 +7783,8 @@ class AdvocateClientChatPage extends StatefulWidget {
       }
     } catch (_) {}
 
-    final serverMap = inviteMsg.toServerJson(roomKey);
+    await E2eeService.instance.prepareRoomKey(roomKey, peerUserId);
+    final serverMap = await inviteMsg.toServerJsonAsync(roomKey);
     existingById[inviteMsg.id] = serverMap;
     final mergedList = existingById.values.toList();
     try {
@@ -7744,7 +7852,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     _roomKey = _YanE2eeCryptoEngine.buildCanonicalRoomKey(_myUserId, _peerUserId);
 
     _initRealtimeZeroLagChannel();
-    _loadCrossDeviceEncryptedHistory();
+    _bootstrapE2eeV2AndLoadHistory();
     _YanE2eeCryptoEngine.syncArizaOrdersLedger();
 
     _uiCountdownTicker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -7812,6 +7920,25 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     }
   }
 
+  bool _isE2eeV2Active = false;
+
+  Future<void> _bootstrapE2eeV2AndLoadHistory() async {
+    final st = await E2eeService.instance.ensureInitialized();
+    if (!mounted) return;
+    if (st == E2eeBootstrapStatus.needsPinRestore) {
+      await showE2eePinRestoreSheet(context);
+      if (!mounted) return;
+    }
+    final ready = await E2eeService.instance.prepareRoomKey(
+      _roomKey,
+      _peerUserId,
+    );
+    if (mounted) {
+      setState(() => _isE2eeV2Active = ready);
+    }
+    await _loadCrossDeviceEncryptedHistory();
+  }
+
   void _initRealtimeZeroLagChannel() {
     try {
       final channel = Supabase.instance.client.channel(
@@ -7822,9 +7949,11 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
       channel
           .onBroadcast(
             event: 'e2ee_msg',
-            callback: (payload) {
+            callback: (payload) async {
               if (!mounted) return;
-              final msg = _ChatMessageItem.fromServerJson(payload, _roomKey);
+              await E2eeService.instance.prepareRoomKey(_roomKey, _peerUserId);
+              final msg = await _ChatMessageItem.fromServerJsonAsync(payload, _roomKey);
+              if (!mounted) return;
               if (!_belongsToThisRoom(msg)) return;
               final idx = _messages.indexWhere((m) => m.id == msg.id);
               if (idx < 0) {
@@ -7931,7 +8060,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
           )
           .onBroadcast(
             event: 'e2ee_history_bundle',
-            callback: (payload) {
+            callback: (payload) async {
               if (!mounted) return;
               final rawList = payload['messages'];
               if (rawList is! List) return;
@@ -7941,7 +8070,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
 
               for (final item in rawList) {
                 if (item is Map) {
-                  final incoming = _ChatMessageItem.fromServerJson(
+                  final incoming = await _ChatMessageItem.fromServerJsonAsync(
                     Map<String, dynamic>.from(item),
                     _roomKey,
                   );
@@ -8088,7 +8217,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
   Future<void> _broadcastMyEncryptedHistoryBundle() async {
     if (_messages.isEmpty) return;
     try {
-      final list = _messages.map((m) => m.toServerJson(_roomKey)).toList();
+      final list = await Future.wait(_messages.map((m) => m.toServerJsonAsync(_roomKey)));
       await _roomChannel?.sendBroadcastMessage(
         event: 'e2ee_history_bundle',
         payload: <String, dynamic>{
@@ -8126,7 +8255,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
   Future<void> _saveLocalEncryptedCache() async {
     try {
       final f = await _localRoomCacheFile();
-      final list = _messages.map((m) => m.toServerJson(_roomKey)).toList();
+      final list = await Future.wait(_messages.map((m) => m.toServerJsonAsync(_roomKey)));
       await f.writeAsString(jsonEncode(list), flush: true);
     } catch (_) {}
   }
@@ -8135,7 +8264,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     bool? isOnline,
     Map<String, dynamic>? newAdvocateRatingEntry,
   }) async {
-    final list = _messages.map((m) => m.toServerJson(_roomKey)).toList();
+    final list = await Future.wait(_messages.map((m) => m.toServerJsonAsync(_roomKey)));
     final nowIso = DateTime.now().toUtc().toIso8601String();
     await _YanE2eeCryptoEngine.updateMyProfileE2eeEnvelope(
       roomKey: _roomKey,
@@ -8217,7 +8346,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
         if (rawMsgs is List) {
           for (final item in rawMsgs) {
             if (item is Map) {
-              final incoming = _ChatMessageItem.fromServerJson(
+              final incoming = await _ChatMessageItem.fromServerJsonAsync(
                 Map<String, dynamic>.from(item),
                 _roomKey,
               );
@@ -8311,7 +8440,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
         if (decoded is List) {
           for (final item in decoded) {
             if (item is Map) {
-              final msg = _ChatMessageItem.fromServerJson(
+              final msg = await _ChatMessageItem.fromServerJsonAsync(
                 Map<String, dynamic>.from(item),
                 _roomKey,
               );
@@ -8440,15 +8569,16 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     );
   }
 
-  void _dispatchInstantEncryptedMessage({
+  Future<void> _dispatchInstantEncryptedMessage({
     required String text,
     _ChatMediaType mediaType = _ChatMediaType.text,
     String? mediaMeta,
-  }) {
+  }) async {
     final now = DateTime.now();
     final msgId =
         'MSG-${now.microsecondsSinceEpoch}-${_myUserId.hashCode.abs()}';
-    final cipher = _YanE2eeCryptoEngine.encrypt(text, _roomKey);
+    await E2eeService.instance.prepareRoomKey(_roomKey, _peerUserId);
+    final cipher = await _YanE2eeCryptoEngine.encryptAsync(text, _roomKey);
 
     final newMsg = _ChatMessageItem(
       id: msgId,
@@ -8464,12 +8594,13 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
       mediaMeta: mediaMeta,
     );
 
+    if (!mounted) return;
     setState(() {
       _messages.add(newMsg);
     });
     _scrollToBottomInstant();
 
-    final payload = newMsg.toServerJson(_roomKey);
+    final payload = await newMsg.toServerJsonAsync(_roomKey);
     _roomChannel?.sendBroadcastMessage(
       event: 'e2ee_msg',
       payload: payload,
@@ -8611,7 +8742,8 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
 
       // Encrypt regular chat files on-device with E2EE before uploading so ONLY #ariza files
       // are accessible to the firm in plaintext!
-      final encryptedBytes = _YanE2eeCryptoEngine.encryptBytes(bytes, _roomKey);
+      await E2eeService.instance.prepareRoomKey(_roomKey, _peerUserId);
+      final encryptedBytes = await _YanE2eeCryptoEngine.encryptBytesAsync(bytes, _roomKey);
       var storageBucket = 'chat_media';
       try {
         await Supabase.instance.client.storage
@@ -8675,7 +8807,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     final isPlainAriza = meta['e2ee'] == '0';
     final plainBytes = isPlainAriza
         ? rawBytes
-        : _YanE2eeCryptoEngine.decryptBytes(rawBytes, _roomKey);
+        : await _YanE2eeCryptoEngine.decryptBytesAsync(rawBytes, _roomKey);
     final directory = await getTemporaryDirectory();
     final name = (meta['name'] ?? 'fayl')
         .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
@@ -12727,6 +12859,22 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                                   size: 15,
                                   color: YanColors.primaryBlue,
                                 ),
+                                const SizedBox(width: 5),
+                                GestureDetector(
+                                  onTap: () => showE2eeSafetySheet(
+                                    context,
+                                    peerName: widget.lawyer.fullName,
+                                    peerUserId: _peerUserId,
+                                    roomKey: _roomKey,
+                                  ),
+                                  child: Icon(
+                                    CupertinoIcons.lock_shield_fill,
+                                    size: 15,
+                                    color: _isE2eeV2Active
+                                        ? YanColors.successGreen
+                                        : const Color(0xFFD97706),
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 2),
@@ -12978,6 +13126,54 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                     ),
                   ),
                 ],
+              ),
+            );
+          },
+        ),
+
+        // E2EEv2 6-Digit Recovery PIN Setup Banner (disappears automatically once backed up)
+        ValueListenableBuilder<E2eeBootstrapStatus>(
+          valueListenable: E2eeService.instance.status,
+          builder: (context, e2eeStatus, _) {
+            if (e2eeStatus != E2eeBootstrapStatus.readyNeedsPinSetup) {
+              return const SizedBox.shrink();
+            }
+            return GestureDetector(
+              onTap: () => showE2eePinSetupSheet(context),
+              child: Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: const Row(
+                  children: <Widget>[
+                    Icon(
+                      CupertinoIcons.lock_shield_fill,
+                      size: 16,
+                      color: Color(0xFFD97706),
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Shifrlangan yozishmalar uchun 6 raqamli tiklash PIN-kodini o‘rnating',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      CupertinoIcons.chevron_right,
+                      size: 14,
+                      color: Color(0xFFD97706),
+                    ),
+                  ],
+                ),
               ),
             );
           },
