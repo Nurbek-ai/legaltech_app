@@ -44,6 +44,14 @@ android {
 
     buildTypes {
         release {
+            val isReleaseTask = gradle.startParameter.taskNames.any {
+                it.contains("Release", ignoreCase = true)
+            }
+            if (isReleaseTask && !keystorePropertiesFile.exists()) {
+                throw GradleException(
+                    "Missing android/key.properties! Release builds must be signed with your Play upload keystore."
+                )
+            }
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
@@ -59,7 +67,8 @@ android {
     }
 
     lint {
-        checkReleaseBuilds = false
+        checkReleaseBuilds = true
+        abortOnError = false
     }
 }
 

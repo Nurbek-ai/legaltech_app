@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YAN360 — Advokatlar Nazorat Portali</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --navy: #0a1931;
+      --navy-soft: #13294b;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --blue: #1677ff;
+      --blue-bg: #eff6ff;
+      --green: #059669;
+      --green-bg: #ecfdf5;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --slate: #475569;
+      --slate-bg: #f1f5f9;
+      --radius: 14px;
+      --shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+    }
+
+    /* Login Screen */
+    #loginView {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at top left, #153462, #0a1931 65%);
+    }
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border-radius: 22px;
+      padding: 34px 30px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--blue-bg);
+      color: var(--blue);
+      padding: 6px 12px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      margin-bottom: 16px;
+    }
+    .login-card h1 {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--navy);
+      margin-bottom: 6px;
+    }
+    .login-card p {
+      font-size: 13.5px;
+      color: var(--muted);
+      margin-bottom: 22px;
+    }
+    .field-label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 7px;
+    }
+    .pw-wrap {
+      position: relative;
+      margin-bottom: 16px;
+    }
+    .pw-wrap input {
+      width: 100%;
+      padding: 13px 44px 13px 14px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      font-size: 14.5px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .pw-wrap input:focus { border-color: var(--blue); }
+    .pw-toggle {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 6px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: none;
+      border-radius: 11px;
+      padding: 11px 16px;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.08s, background 0.15s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--blue); color: #fff; width: 100%; padding: 13px; font-size: 14.5px; }
+    .btn-primary:hover { background: #0f62d6; }
+    .btn-ghost { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    .btn-ghost:hover { background: #f8fafc; }
+    .btn-verify { background: var(--green); color: #fff; }
+    .btn-verify:hover { background: #047857; }
+    .btn-reject { background: var(--amber-bg); color: var(--amber); border: 1px solid #fde68a; }
+    .btn-reject:hover { background: #fef3c7; }
+    .btn-block { background: var(--red); color: #fff; }
+    .btn-block:hover { background: #b91c1c; }
+    .btn-unblock { background: var(--blue); color: #fff; }
+    .btn-unblock:hover { background: #0f62d6; }
+    .error-msg {
+      background: var(--red-bg);
+      color: var(--red);
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 14px;
+      display: none;
+    }
+
+    /* Main Portal */
+    #portalView { display: none; min-height: 100vh; }
+    .topbar {
+      background: var(--navy);
+      color: #fff;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+    .logo-box {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #1677ff, #38bdf8);
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 15px;
+    }
+    .topbar h2 { font-size: 16px; font-weight: 800; }
+    .topbar span { font-size: 12px; color: #94a3b8; }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+    .topbar .btn-top {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      padding: 8px 13px;
+      font-size: 12.5px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .topbar .btn-top:hover { background: rgba(255, 255, 255, 0.2); }
+
+    .container { max-width: 1280px; margin: 0 auto; padding: 22px 20px 48px; }
+
+    /* KPI Row */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 16px;
+      cursor: pointer;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .kpi-card:hover { border-color: #cbd5e1; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04); }
+    .kpi-card.active { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.15); }
+    .kpi-label { font-size: 12px; font-weight: 700; color: var(--muted); }
+    .kpi-value { font-size: 26px; font-weight: 800; margin-top: 4px; color: var(--navy); }
+    .kpi-value.pending { color: var(--amber); }
+    .kpi-value.verified { color: var(--green); }
+    .kpi-value.rejected { color: #e11d48; }
+    .kpi-value.blocked { color: var(--red); }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .search-input {
+      flex: 1;
+      min-width: 240px;
+      max-width: 440px;
+      padding: 11px 14px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--blue); }
+
+    /* Table Card */
+    .table-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 780px; }
+    th {
+      text-align: left;
+      padding: 12px 16px;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 14px 16px;
+      border-bottom: 1px solid #f1f5f9;
+      font-size: 13.5px;
+      vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr { cursor: pointer; transition: background 0.12s; }
+    tbody tr:hover { background: #f8fafc; }
+
+    .adv-name { font-weight: 800; color: var(--navy); }
+    .adv-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .pill.pending { background: var(--amber-bg); color: var(--amber); }
+    .pill.verified, .pill.approved { background: var(--green-bg); color: var(--green); }
+    .pill.rejected { background: #fff1f2; color: #e11d48; }
+    .pill.blocked { background: var(--red-bg); color: var(--red); }
+
+    .doc-count {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--blue);
+      background: var(--blue-bg);
+      padding: 4px 9px;
+      border-radius: 8px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    /* Slide-over Inspector Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(2px);
+      display: none;
+      justify-content: flex-end;
+      z-index: 40;
+    }
+    .drawer-backdrop.open { display: flex; }
+    .drawer {
+      width: 100%;
+      max-width: 620px;
+      height: 100%;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      box-shadow: -12px 0 40px rgba(0, 0, 0, 0.2);
+    }
+    .drawer-header {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .drawer-header h3 { font-size: 17px; font-weight: 800; color: var(--navy); }
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 560px) { .info-grid { grid-template-columns: 1fr; } }
+    .info-item {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 12px;
+    }
+    .info-item .k { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    .info-item .v { font-size: 13.5px; font-weight: 700; color: var(--navy); margin-top: 3px; word-break: break-word; }
+    .copy-mini {
+      margin-left: 6px;
+      border: 1px solid var(--border);
+      background: #fff;
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--blue);
+      cursor: pointer;
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--navy);
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      margin-bottom: 10px;
+    }
+    .docs-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .doc-card {
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      overflow: hidden;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+    }
+    .doc-preview {
+      height: 150px;
+      background: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .doc-preview img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.2s;
+    }
+    .doc-preview:hover img { transform: scale(1.04); }
+    .doc-missing {
+      height: 150px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12.5px;
+      color: var(--muted);
+      background: #f1f5f9;
+    }
+    .doc-footer {
+      padding: 9px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: #fff;
+      border-top: 1px solid var(--border);
+    }
+    .doc-footer span { font-size: 12px; font-weight: 700; color: var(--navy); }
+    .doc-footer a {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--blue);
+      text-decoration: none;
+    }
+
+    .drawer-footer {
+      padding: 14px 22px;
+      border-top: 1px solid var(--border);
+      background: #f8fafc;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    /* Fullscreen Image Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 60;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 92vh;
+      border-radius: 10px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      background: var(--navy);
+      color: #fff;
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+      display: none;
+      z-index: 80;
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+
+  <!-- 1. LOGIN VIEW -->
+  <section id="loginView">
+    <div class="login-card">
+      <div class="brand-badge">YAN360 • MAXFIY ADMIN PORTAL</div>
+      <h1>Advokatlar Nazorat Portali</h1>
+      <p>Litsenziya va guvohnomalarni tekshirish, tasdiqlash, rad etish hamda bloklash uchun admin parolini kiriting.</p>
+      <div id="loginError" class="error-msg"></div>
+      <form id="loginForm">
+        <label class="field-label" for="adminPassword">Admin paroli</label>
+        <div class="pw-wrap">
+          <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Parolni kiriting..." required />
+          <button type="button" id="togglePw" class="pw-toggle">Ko‘rsatish</button>
+        </div>
+        <button id="loginBtn" type="submit" class="btn btn-primary">Portalga kirish</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 2. MAIN PORTAL VIEW -->
+  <section id="portalView">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-box">Y3</div>
+        <div>
+          <h2>YAN360 Advokatlar Nazorati</h2>
+          <span>YAN LEGAL FIRM MChJ • Hujjatlar va Verifikatsiya</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="refreshBtn" class="btn btn-top">Yangilash</button>
+        <button id="logoutBtn" class="btn btn-top">Chiqish</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card active" data-filter="all">
+          <div class="kpi-label">Jami advokatlar</div>
+          <div class="kpi-value" id="kpiAll">0</div>
+        </div>
+        <div class="kpi-card" data-filter="pending">
+          <div class="kpi-label">Tekshiruv kutilmoqda</div>
+          <div class="kpi-value pending" id="kpiPending">0</div>
+        </div>
+        <div class="kpi-card" data-filter="verified">
+          <div class="kpi-label">Tasdiqlangan</div>
+          <div class="kpi-value verified" id="kpiVerified">0</div>
+        </div>
+        <div class="kpi-card" data-filter="rejected">
+          <div class="kpi-label">Rad etilgan</div>
+          <div class="kpi-value rejected" id="kpiRejected">0</div>
+        </div>
+        <div class="kpi-card" data-filter="blocked">
+          <div class="kpi-label">Bloklangan</div>
+          <div class="kpi-value blocked" id="kpiBlocked">0</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input id="searchInput" class="search-input" type="search" placeholder="F.I.Sh., telefon, STIR yoki UUID bo‘yicha qidirish..." />
+      </div>
+
+      <div class="table-card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Advokat</th>
+                <th>Telefon / STIR</th>
+                <th>Hujjatlar</th>
+                <th>Holat</th>
+                <th>Sana</th>
+                <th>Amal</th>
+              </tr>
+            </thead>
+            <tbody id="advocatesTbody">
+              <tr><td colspan="6" class="empty-state">Yuklanmoqda...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- 3. INSPECTOR DRAWER -->
+  <div id="drawerBackdrop" class="drawer-backdrop">
+    <aside class="drawer">
+      <div class="drawer-header">
+        <div>
+          <h3 id="drawerName">Advokat</h3>
+          <div id="drawerStatusWrap" style="margin-top: 5px;"></div>
+        </div>
+        <button id="closeDrawerBtn" class="btn btn-ghost" style="padding: 7px 12px;">Yopish ✕</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+      <div class="drawer-footer" id="drawerFooter"></div>
+    </aside>
+  </div>
+
+  <!-- 4. IMAGE LIGHTBOX -->
+  <div id="lightbox" class="lightbox">
+    <img id="lightboxImg" src="" alt="Hujjat ko‘rinishi" />
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    // =========================================================================
+    // CONFIGURATION — Supabase Edge Function URL (NO secrets in this file!)
+    // =========================================================================
+    const SUPABASE_URL = "https://driqciowlqmvribbpuud.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_VRCn93Hc3eKnFxuiaI4faA_ZaYo1Iz0";
+    const ADMIN_FUNCTION_SLUG = "admin-advocate-portal";
+    const FUNCTION_URL = `${SUPABASE_URL}/functions/v1/${ADMIN_FUNCTION_SLUG}`;
+
+    const TOKEN_KEY = "yan360_advocate_admin_token";
+    let allAdvocates = [];
+    let activeFilter = "all";
+    let selectedAdvocateId = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.remove("show"), 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function statusMeta(st) {
+      const s = (st || "pending").toLowerCase();
+      if (s === "verified" || s === "approved") return { cls: "verified", label: "✓ Tasdiqlangan" };
+      if (s === "rejected") return { cls: "rejected", label: "✕ Rad etilgan" };
+      if (s === "blocked") return { cls: "blocked", label: "⛔ Bloklangan" };
+      return { cls: "pending", label: "⏳ Kutilmoqda" };
+    }
+
+    function formatDate(iso) {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return "—";
+      return d.toLocaleString("uz-UZ", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    }
+
+    async function callAdminApi(payload) {
+      const token = sessionStorage.getItem(TOKEN_KEY) || "";
+      const res = await fetch(FUNCTION_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": SUPABASE_PUBLISHABLE_KEY,
+          ...(token ? { "x-admin-token": token } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && payload.action !== "login") {
+        sessionStorage.removeItem(TOKEN_KEY);
+        showLogin("Sessiya tugadi. Qaytadan kiring.");
+        throw new Error("Unauthorized");
+      }
+      if (!res.ok) {
+        throw new Error(data.error || `Server xatoligi (${res.status})`);
+      }
+      return data;
+    }
+
+    function showLogin(errMsg) {
+      $("portalView").style.display = "none";
+      $("loginView").style.display = "flex";
+      if (errMsg) {
+        $("loginError").textContent = errMsg;
+        $("loginError").style.display = "block";
+      } else {
+        $("loginError").style.display = "none";
+      }
+    }
+
+    function showPortal() {
+      $("loginView").style.display = "none";
+      $("portalView").style.display = "block";
+      loadAdvocates();
+    }
+
+    async function loadAdvocates() {
+      $("advocatesTbody").innerHTML =
+        '<tr><td colspan="6" class="empty-state">Advokatlar va hujjatlar yuklanmoqda...</td></tr>';
+      try {
+        const res = await callAdminApi({ action: "list" });
+        allAdvocates = res.advocates || [];
+        updateKpis();
+        renderTable();
+        if (selectedAdvocateId) {
+          const fresh = allAdvocates.find((a) => a.advocate_id === selectedAdvocateId);
+          if (fresh) openDrawer(fresh);
+        }
+      } catch (err) {
+        if (err.message !== "Unauthorized") {
+          $("advocatesTbody").innerHTML =
+            `<tr><td colspan="6" class="empty-state" style="color:#dc2626;">Xatolik: ${escapeHtml(err.message)}</td></tr>`;
+        }
+      }
+    }
+
+    function updateKpis() {
+      const counts = { all: allAdvocates.length, pending: 0, verified: 0, rejected: 0, blocked: 0 };
+      for (const a of allAdvocates) {
+        const s = (a.verification_status || "pending").toLowerCase();
+        if (s === "verified" || s === "approved") counts.verified++;
+        else if (s === "rejected") counts.rejected++;
+        else if (s === "blocked") counts.blocked++;
+        else counts.pending++;
+      }
+      $("kpiAll").textContent = counts.all;
+      $("kpiPending").textContent = counts.pending;
+      $("kpiVerified").textContent = counts.verified;
+      $("kpiRejected").textContent = counts.rejected;
+      $("kpiBlocked").textContent = counts.blocked;
+    }
+
+    function renderTable() {
+      const q = ($("searchInput").value || "").trim().toLowerCase();
+      const filtered = allAdvocates.filter((a) => {
+        const s = (a.verification_status || "pending").toLowerCase();
+        const normStatus = s === "approved" ? "verified" : s;
+        if (activeFilter !== "all" && normStatus !== activeFilter) return false;
+        if (!q) return true;
+        return (
+          (a.full_name || "").toLowerCase().includes(q) ||
+          (a.phone || "").toLowerCase().includes(q) ||
+          (a.stir_number || "").toLowerCase().includes(q) ||
+          (a.advocate_id || "").toLowerCase().includes(q)
+        );
+      });
+
+      if (!filtered.length) {
+        $("advocatesTbody").innerHTML =
+          '<tr><td colspan="6" class="empty-state">Mos keluvchi advokatlar topilmadi.</td></tr>';
+        return;
+      }
+
+      $("advocatesTbody").innerHTML = filtered
+        .map((a) => {
+          const st = statusMeta(a.verification_status);
+          const docCount = [a.docs?.license, a.docs?.guvohnoma_front, a.docs?.guvohnoma_back].filter(Boolean).length;
+          return `
+            <tr data-id="${escapeHtml(a.advocate_id)}">
+              <td>
+                <div class="adv-name">${escapeHtml(a.full_name)}</div>
+                <div class="adv-sub">${escapeHtml(a.specialization || a.region || a.advocate_id.slice(0, 8))}</div>
+              </td>
+              <td>
+                <div class="mono">${escapeHtml(a.phone || "—")}</div>
+                <div class="adv-sub mono">STIR: ${escapeHtml(a.stir_number || "—")}</div>
+              </td>
+              <td><span class="doc-count">${docCount} / 3 hujjat</span></td>
+              <td><span class="pill ${st.cls}">${st.label}</span></td>
+              <td class="adv-sub">${escapeHtml(formatDate(a.created_at))}</td>
+              <td><button class="btn btn-ghost" style="padding:7px 11px;font-size:12px;">Tekshirish</button></td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      $("advocatesTbody").querySelectorAll("tr[data-id]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          const adv = allAdvocates.find((x) => x.advocate_id === tr.dataset.id);
+          if (adv) openDrawer(adv);
+        });
+      });
+    }
+
+    function renderDocCard(title, docObj) {
+      if (!docObj || !docObj.url) {
+        return `
+          <div class="doc-card">
+            <div class="doc-missing">Yuklanmagan</div>
+            <div class="doc-footer"><span>${escapeHtml(title)}</span></div>
+          </div>
+        `;
+      }
+      if (docObj.isPdf) {
+        return `
+          <div class="doc-card">
+            <div class="doc-missing" style="flex-direction:column;gap:8px;">
+              <strong style="color:#0a1931;">PDF Hujjat</strong>
+              <a href="${escapeHtml(docObj.url)}" target="_blank" rel="noopener" class="btn btn-ghost" style="padding:6px 10px;font-size:12px;text-decoration:none;">PDF ni ochish</a>
+            </div>
+            <div class="doc-footer">
+              <span>${escapeHtml(title)}</span>
+              <a href="${escapeHtml(docObj.url)}" target="_blank" rel="noopener">Ochish ↗</a>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="doc-card">
+          <div class="doc-preview" data-zoom="${escapeHtml(docObj.url)}">
+            <img src="${escapeHtml(docObj.url)}" alt="${escapeHtml(title)}" loading="lazy" />
+          </div>
+          <div class="doc-footer">
+            <span>${escapeHtml(title)}</span>
+            <a href="${escapeHtml(docObj.url)}" target="_blank" rel="noopener">To‘liq ↗</a>
+          </div>
+        </div>
+      `;
+    }
+
+    function openDrawer(adv) {
+      selectedAdvocateId = adv.advocate_id;
+      const st = statusMeta(adv.verification_status);
+      $("drawerName").textContent = adv.full_name;
+      $("drawerStatusWrap").innerHTML = `
+        <span class="pill ${st.cls}">${st.label}</span>
+        ${adv.is_auth_banned ? '<span class="pill blocked" style="margin-left:6px;">Auth bloklangan</span>' : ""}
+      `;
+
+      $("drawerBody").innerHTML = `
+        <div>
+          <div class="section-title">Asosiy ma’lumotlar</div>
+          <div class="info-grid">
+            <div class="info-item">
+              <div class="k">Telefon raqam</div>
+              <div class="v mono">${escapeHtml(adv.phone || "—")}
+                ${adv.phone ? `<button class="copy-mini" data-copy="${escapeHtml(adv.phone)}">Nusxa</button>` : ""}
+              </div>
+            </div>
+            <div class="info-item">
+              <div class="k">STIR (INN)</div>
+              <div class="v mono">${escapeHtml(adv.stir_number || "—")}
+                ${adv.stir_number ? `<button class="copy-mini" data-copy="${escapeHtml(adv.stir_number)}">Nusxa</button>` : ""}
+              </div>
+            </div>
+            <div class="info-item">
+              <div class="k">Hudud / Yo‘nalish</div>
+              <div class="v">${escapeHtml([adv.region, adv.specialization].filter(Boolean).join(" • ") || "—")}</div>
+            </div>
+            <div class="info-item">
+              <div class="k">Tajriba / Litsenziya №</div>
+              <div class="v">${adv.experience_years ? adv.experience_years + " yil" : "—"} ${adv.license_number ? "• " + escapeHtml(adv.license_number) : ""}</div>
+            </div>
+            <div class="info-item" style="grid-column: 1 / -1;">
+              <div class="k">Advokat UUID</div>
+              <div class="v mono">${escapeHtml(adv.advocate_id)}
+                <button class="copy-mini" data-copy="${escapeHtml(adv.advocate_id)}">Nusxa</button>
+              </div>
+            </div>
+            ${adv.bio ? `
+              <div class="info-item" style="grid-column: 1 / -1;">
+                <div class="k">Bio</div>
+                <div class="v" style="font-weight:500;">${escapeHtml(adv.bio)}</div>
+              </div>` : ""}
+          </div>
+        </div>
+
+        <div>
+          <div class="section-title">Yuklangan rasmiy hujjatlar (10 daqiqalik maxfiy havola)</div>
+          <div class="docs-grid">
+            ${renderDocCard("1. Litsenziya", adv.docs?.license)}
+            ${renderDocCard("2. Guvohnoma (oldi)", adv.docs?.guvohnoma_front)}
+            ${renderDocCard("3. Guvohnoma (orqa)", adv.docs?.guvohnoma_back)}
+          </div>
+        </div>
+      `;
+
+      $("drawerBody").querySelectorAll("[data-copy]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          navigator.clipboard.writeText(btn.dataset.copy);
+          showToast("Nusxalandi: " + btn.dataset.copy);
+        });
+      });
+
+      $("drawerBody").querySelectorAll("[data-zoom]").forEach((box) => {
+        box.addEventListener("click", () => {
+          $("lightboxImg").src = box.dataset.zoom;
+          $("lightbox").classList.add("open");
+        });
+      });
+
+      const isBlocked = (adv.verification_status || "").toLowerCase() === "blocked" || adv.is_auth_banned;
+      const isVerified = ["verified", "approved"].includes((adv.verification_status || "").toLowerCase());
+
+      $("drawerFooter").innerHTML = `
+        ${isBlocked
+          ? `<button class="btn btn-unblock" data-decision="unblock">Blokdan chiqarish</button>`
+          : `<button class="btn btn-block" data-decision="block">Bloklash</button>`}
+        <button class="btn btn-reject" data-decision="reject">Rad etish</button>
+        ${!isVerified
+          ? `<button class="btn btn-verify" data-decision="verify">✓ Tasdiqlash (Advokatxonaga chiqarish)</button>`
+          : ""}
+      `;
+
+      $("drawerFooter").querySelectorAll("[data-decision]").forEach((btn) => {
+        btn.addEventListener("click", () => handleDecision(adv, btn.dataset.decision));
+      });
+
+      $("drawerBackdrop").classList.add("open");
+    }
+
+    async function handleDecision(adv, decision) {
+      const labels = {
+        verify: `"${adv.full_name}" ni tasdiqlab Advokatxonaga chiqarasizmi?`,
+        reject: `"${adv.full_name}" arizasini rad etasizmi?`,
+        block: `"${adv.full_name}" ni BLOKLAYSIZMI? (Ilovaga kirishi ham to‘xtatiladi)`,
+        unblock: `"${adv.full_name}" ni blokdan chiqarasizmi?`,
+      };
+      if (!confirm(labels[decision])) return;
+
+      try {
+        await callAdminApi({
+          action: "update_status",
+          advocate_id: adv.advocate_id,
+          decision,
+        });
+        const doneText = {
+          verify: "Advokat tasdiqlandi!",
+          reject: "Advokat rad etildi.",
+          block: "Advokat bloklandi.",
+          unblock: "Advokat blokdan chiqarildi.",
+        };
+        showToast(doneText[decision]);
+        await loadAdvocates();
+      } catch (err) {
+        alert("Xatolik: " + err.message);
+      }
+    }
+
+    // Event wiring
+    $("togglePw").addEventListener("click", () => {
+      const inp = $("adminPassword");
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      $("togglePw").textContent = show ? "Yashirish" : "Ko‘rsatish";
+    });
+
+    $("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("loginError").style.display = "none";
+      $("loginBtn").disabled = true;
+      $("loginBtn").textContent = "Tekshirilmoqda...";
+      try {
+        const res = await callAdminApi({
+          action: "login",
+          password: $("adminPassword").value,
+        });
+        sessionStorage.setItem(TOKEN_KEY, res.token);
+        $("adminPassword").value = "";
+        showPortal();
+      } catch (err) {
+        $("loginError").textContent = err.message;
+        $("loginError").style.display = "block";
+      } finally {
+        $("loginBtn").disabled = false;
+        $("loginBtn").textContent = "Portalga kirish";
+      }
+    });
+
+    $("refreshBtn").addEventListener("click", loadAdvocates);
+    $("logoutBtn").addEventListener("click", () => {
+      sessionStorage.removeItem(TOKEN_KEY);
+      selectedAdvocateId = null;
+      $("drawerBackdrop").classList.remove("open");
+      showLogin();
+    });
+
+    $("searchInput").addEventListener("input", renderTable);
+
+    $("kpiGrid").querySelectorAll(".kpi-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        $("kpiGrid").querySelectorAll(".kpi-card").forEach((c) => c.classList.remove("active"));
+        card.classList.add("active");
+        activeFilter = card.dataset.filter;
+        renderTable();
+      });
+    });
+
+    $("closeDrawerBtn").addEventListener("click", () => {
+      selectedAdvocateId = null;
+      $("drawerBackdrop").classList.remove("open");
+    });
+    $("drawerBackdrop").addEventListener("click", (e) => {
+      if (e.target === $("drawerBackdrop")) {
+        selectedAdvocateId = null;
+        $("drawerBackdrop").classList.remove("open");
+      }
+    });
+    $("lightbox").addEventListener("click", () => $("lightbox").classList.remove("open"));
+
+    // Boot
+    if (sessionStorage.getItem(TOKEN_KEY)) {
+      showPortal();
+    } else {
+      showLogin();
+    }
+  </script>
+</body>
+</html>

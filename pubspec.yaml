@@ -1,7 +1,7 @@
 name: legaltech_app
 description: "YAN360 — Premium LegalTech Platform."
 publish_to: 'none'
-version: 1.0.0+2
+version: 1.0.1+3
 
 environment:
   sdk: ^3.11.0

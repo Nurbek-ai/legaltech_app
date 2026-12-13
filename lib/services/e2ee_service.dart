@@ -38,7 +38,10 @@ class E2eeService {
   static const int _pbkdf2Iterations = 250000;
 
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    aOptions: AndroidOptions(
+      encryptedSharedPreferences: true,
+      resetOnError: true,
+    ),
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
@@ -59,6 +62,15 @@ class E2eeService {
   // Cached per-room 32-byte symmetric keys (in-memory only, cleared on logout)
   final Map<String, SecretKey> _roomSecretKeys = <String, SecretKey>{};
   final Map<String, String> _peerPublicKeysB64 = <String, String>{};
+  final Map<String, String> _roomPeerUserIds = <String, String>{};
+  final Map<String, DateTime> _lastPeerKeyRefreshAt = <String, DateTime>{};
+
+  static bool isDecryptionErrorPlaceholder(String? value) {
+    if (value == null) return false;
+    final t = value.trim();
+    return t == '🔒 Xabar kaliti mos kelmadi yoki buzilgan' ||
+        t.startsWith('🔒 Shifrlangan xabar');
+  }
 
   SupabaseClient get _db => Supabase.instance.client;
 
@@ -74,7 +86,23 @@ class E2eeService {
     _myPublicKeyB64 = null;
     _roomSecretKeys.clear();
     _peerPublicKeysB64.clear();
+    _roomPeerUserIds.clear();
+    _lastPeerKeyRefreshAt.clear();
     status.value = E2eeBootstrapStatus.uninitialized;
+  }
+
+  /// Permanently wipes this user's hardware-backed local X25519 private key
+  /// from FlutterSecureStorage and clears in-memory caches (used on Account Deletion).
+  Future<void> deleteLocalPrivateKeyForUser(String? userId) async {
+    final targetId = (userId ?? _activeUserId ?? _db.auth.currentUser?.id ?? '').trim();
+    if (targetId.isNotEmpty) {
+      try {
+        await _secureStorage.delete(key: _privStorageKey(targetId));
+      } catch (e) {
+        debugPrint('E2eeService.deleteLocalPrivateKeyForUser warning: $e');
+      }
+    }
+    clearSessionCache();
   }
 
   // --------------------------------------------------------------------------
@@ -98,7 +126,13 @@ class E2eeService {
     _activeUserId = userId;
 
     // 1. Try loading existing private key from hardware-backed secure storage
-    final storedPrivB64 = await _secureStorage.read(key: _privStorageKey(userId));
+    String? storedPrivB64;
+    try {
+      storedPrivB64 = await _secureStorage.read(key: _privStorageKey(userId));
+    } catch (e) {
+      debugPrint('E2eeService: secure storage read error (recoverable): $e');
+      storedPrivB64 = null;
+    }
     if (storedPrivB64 != null && storedPrivB64.isNotEmpty) {
       try {
         final privBytes = base64Decode(storedPrivB64);
@@ -363,19 +397,26 @@ class E2eeService {
   // 3. ROOM KEY NEGOTIATION (X25519 ECDH + HKDF-SHA256)
   // --------------------------------------------------------------------------
 
-  Future<bool> prepareRoomKey(String roomKey, String peerUserId) async {
-    if (_roomSecretKeys.containsKey(roomKey)) return true;
+  Future<bool> prepareRoomKey(
+    String roomKey,
+    String peerUserId, {
+    bool forceRefresh = false,
+  }) async {
+    final cleanPeerId = peerUserId.trim();
+    if (cleanPeerId.isNotEmpty) {
+      _roomPeerUserIds[roomKey] = cleanPeerId;
+    }
+    if (!forceRefresh && _roomSecretKeys.containsKey(roomKey)) return true;
 
     if (_myKeyPair == null) {
       await ensureInitialized();
     }
     if (_myKeyPair == null) return false;
 
-    final cleanPeerId = peerUserId.trim();
     if (cleanPeerId.isEmpty) return false;
 
     try {
-      String? peerPubB64 = _peerPublicKeysB64[cleanPeerId];
+      String? peerPubB64 = forceRefresh ? null : _peerPublicKeysB64[cleanPeerId];
       if (peerPubB64 == null || peerPubB64.isEmpty) {
         final row = await _db
             .from('profiles')
@@ -383,6 +424,7 @@ class E2eeService {
             .eq('id', cleanPeerId)
             .maybeSingle();
         peerPubB64 = (row?['e2ee_public_key']?.toString() ?? '').trim();
+        _lastPeerKeyRefreshAt[cleanPeerId] = DateTime.now();
         if (peerPubB64.isNotEmpty) {
           _peerPublicKeysB64[cleanPeerId] = peerPubB64;
         }
@@ -479,6 +521,39 @@ class E2eeService {
       );
       return utf8.decode(plainBytes);
     } on SecretBoxAuthenticationError {
+      final peerId = _roomPeerUserIds[roomKey];
+      if (peerId != null && peerId.isNotEmpty) {
+        final lastRefresh = _lastPeerKeyRefreshAt[peerId];
+        final canRefresh = lastRefresh == null ||
+            DateTime.now().difference(lastRefresh).inSeconds >= 3;
+        if (canRefresh) {
+          final refreshed = await prepareRoomKey(
+            roomKey,
+            peerId,
+            forceRefresh: true,
+          );
+          final refreshedKey = _roomSecretKeys[roomKey];
+          if (refreshed && refreshedKey != null) {
+            try {
+              final body = payload.substring(v2TextPrefix.length);
+              final parts = body.split('.');
+              if (parts.length == 3) {
+                final box = SecretBox(
+                  base64Url.decode(parts[1]),
+                  nonce: base64Url.decode(parts[0]),
+                  mac: Mac(base64Url.decode(parts[2])),
+                );
+                final plainBytes = await _aead.decrypt(
+                  box,
+                  secretKey: refreshedKey,
+                  aad: utf8.encode(roomKey),
+                );
+                return utf8.decode(plainBytes);
+              }
+            } catch (_) {}
+          }
+        }
+      }
       return '🔒 Xabar kaliti mos kelmadi yoki buzilgan';
     } catch (_) {
       return payload;

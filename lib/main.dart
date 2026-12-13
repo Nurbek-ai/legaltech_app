@@ -44,9 +44,6 @@ import 'shared/user_profile.dart';
 // via the authenticated `get-turn-credentials` Edge Function.
 // ═══════════════════════════════════════════════════════════════════════════
 
-// Set to true once you deploy your Supabase Edge Function `send-call-push` + Firebase Cloud Messaging (FCM)
-const bool yanEnableFcmCallPush = false;
-
 
 const String kSupabaseUrl = 'https://driqciowlqmvribbpuud.supabase.co';
 const String kSupabasePublishableKey =
@@ -169,8 +166,10 @@ class AppPinLockScreen extends StatefulWidget {
 }
 
 class _AppPinLockScreenState extends State<AppPinLockScreen> {
+  static const int _maxPinAttempts = 5;
   String _enteredPin = '';
   bool _hasError = false;
+  int _failedAttempts = 0;
 
   void _onDigitTap(String digit) {
     if (_enteredPin.length >= 4) return;
@@ -181,21 +180,42 @@ class _AppPinLockScreenState extends State<AppPinLockScreen> {
 
     if (_enteredPin.length == 4) {
       final savedPin = widget.profile.pinCode?.trim();
-      if (savedPin == null || savedPin.isEmpty || savedPin == _enteredPin) {
+      if (savedPin == null || savedPin.isEmpty) {
+        _switchToPasswordLogin();
+        return;
+      }
+
+      if (savedPin == _enteredPin) {
+        _failedAttempts = 0;
         Navigator.of(context).pushReplacement(
           MaterialPageRoute<void>(builder: (_) => const MainDashboard()),
         );
       } else {
+        _failedAttempts++;
+        if (_failedAttempts >= _maxPinAttempts) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: YanColors.destructiveRed,
+              content: Text(
+                'PIN-kod 5 marta noto‘g‘ri kiritildi. Xavfsizlik uchun asosiy parol bilan kiring.',
+              ),
+            ),
+          );
+          _switchToPasswordLogin();
+          return;
+        }
+        final remaining = _maxPinAttempts - _failedAttempts;
         setState(() {
           _hasError = true;
           _enteredPin = '';
         });
         ScaffoldMessenger.of(context).clearSnackBars();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             backgroundColor: YanColors.destructiveRed,
             content: Text(
-              'PIN-kod noto‘g‘ri. Qaytadan kiriting yoki asosiy parol orqali kiring.',
+              'PIN-kod noto‘g‘ri. Qolgan urinishlar: $remaining ta.',
             ),
           ),
         );
@@ -379,7 +399,9 @@ class _IntroScreenState extends State<IntroScreen>
   OnboardingMode _mode = OnboardingMode.signIn;
   bool _isSigningIn = false;
   bool _obscureSignInPassword = true;
+  static const int _maxQuickPinAttempts = 5;
   String _enteredQuickPin = '';
+  int _failedQuickPinAttempts = 0;
 
   final ImagePicker _licensePicker = ImagePicker();
   File? _advocateLicenseFile;
@@ -552,7 +574,7 @@ class _IntroScreenState extends State<IntroScreen>
     );
   }
 
-  void _proceedToMockOtpScreen() {
+  void _proceedToSmsOtpScreen() {
     final first = _regFirstNameController.text.trim();
     final last = _regSurnameController.text.trim();
     final phone = _normalizeUzbekPhone(_regPhoneController.text);
@@ -595,7 +617,7 @@ class _IntroScreenState extends State<IntroScreen>
     FocusScope.of(context).unfocus();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => MockOtpVerificationScreen(
+        builder: (_) => SmsOtpVerificationScreen(
           phoneNumber: phone,
           fullName: fullName,
           dbRole: _selectedDbRole,
@@ -770,14 +792,38 @@ class _IntroScreenState extends State<IntroScreen>
 
     if (_enteredQuickPin.length == 4) {
       final savedPin = userProfile.value.pinCode?.trim();
-      if (savedPin == null || savedPin == _enteredQuickPin) {
+      if (savedPin == null || savedPin.isEmpty) {
+        setState(() {
+          _enteredQuickPin = '';
+          _mode = OnboardingMode.signIn;
+        });
+        _showMessage('Xavfsizlik uchun parol orqali tizimga kiring.');
+        return;
+      }
+
+      if (savedPin == _enteredQuickPin) {
+        _failedQuickPinAttempts = 0;
         Navigator.of(context).pushReplacement(
           MaterialPageRoute<void>(builder: (_) => const MainDashboard()),
         );
       } else {
+        _failedQuickPinAttempts++;
+        if (_failedQuickPinAttempts >= _maxQuickPinAttempts) {
+          userProfile.value = userProfile.value.copyWith(clearPinCode: true);
+          setState(() {
+            _enteredQuickPin = '';
+            _failedQuickPinAttempts = 0;
+            _mode = OnboardingMode.signIn;
+          });
+          _showMessage(
+            'PIN-kod 5 marta noto‘g‘ri kiritildi. Xavfsizlik uchun asosiy parol orqali kiring.',
+          );
+          return;
+        }
+        final remaining = _maxQuickPinAttempts - _failedQuickPinAttempts;
         setState(() => _enteredQuickPin = '');
         _showMessage(
-          'PIN-kod noto‘g‘ri. Qaytadan urinib ko‘ring yoki parol orqali kiring.',
+          'PIN-kod noto‘g‘ri. Qolgan urinishlar: $remaining ta.',
         );
       }
     }
@@ -990,11 +1036,7 @@ class _IntroScreenState extends State<IntroScreen>
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
-            onPressed: () {
-              _showMessage(
-                'Parolni tiklash uchun YAN360 qo‘llab-quvvatlash xizmatiga murojaat qiling yoki ro‘yxatdan o‘tgan telefon raqamingiz orqali qayta tasdiqlang.',
-              );
-            },
+            onPressed: _showForgotPasswordSheet,
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
               minimumSize: Size.zero,
@@ -1028,6 +1070,331 @@ class _IntroScreenState extends State<IntroScreen>
         ),
       ],
     );
+  }
+
+  Future<void> _showForgotPasswordSheet() async {
+    final phoneCtrl = TextEditingController(
+      text: _signInPhoneController.text.trim().isNotEmpty
+          ? _signInPhoneController.text.trim()
+          : '+998 ',
+    );
+    final codeCtrl = TextEditingController();
+    final newPassCtrl = TextEditingController();
+    final confirmPassCtrl = TextEditingController();
+
+    var step = 1; // 1 = enter phone & send OTP, 2 = enter OTP & new password
+    var busy = false;
+    var obscureNew = true;
+    String? errorMsg;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            Future<void> sendResetCode() async {
+              final digits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+              final normalized = digits.length == 9 ? '998$digits' : digits;
+              if (normalized.length != 12 || !normalized.startsWith('998')) {
+                setSheetState(
+                  () => errorMsg =
+                      'Telefon raqamini +998 XX XXX XX XX shaklida kiriting.',
+                );
+                return;
+              }
+              setSheetState(() {
+                busy = true;
+                errorMsg = null;
+              });
+              try {
+                await Supabase.instance.client.functions.invoke(
+                  'sms-otp',
+                  body: <String, dynamic>{
+                    'action': 'send',
+                    'phone': '+$normalized',
+                    'purpose': 'password_reset',
+                  },
+                );
+                setSheetState(() {
+                  step = 2;
+                  busy = false;
+                });
+              } on FunctionException catch (e) {
+                final details = e.details;
+                final serverErr = details is Map && details['error'] != null
+                    ? details['error'].toString()
+                    : 'SMS kodni yuborib bo‘lmadi.';
+                setSheetState(() {
+                  errorMsg = serverErr;
+                  busy = false;
+                });
+              } catch (_) {
+                setSheetState(() {
+                  errorMsg = 'Internet aloqasini tekshirib qaytadan urinib ko‘ring.';
+                  busy = false;
+                });
+              }
+            }
+
+            Future<void> submitNewPassword() async {
+              final digits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+              final normalized = digits.length == 9 ? '998$digits' : digits;
+              final code = codeCtrl.text.replaceAll(RegExp(r'\D'), '');
+              final np = newPassCtrl.text;
+              final cp = confirmPassCtrl.text;
+
+              if (code.length != 6) {
+                setSheetState(() => errorMsg = '6 xonali SMS kodni kiriting.');
+                return;
+              }
+              if (np.length < 6) {
+                setSheetState(
+                  () => errorMsg = 'Yangi parol kamida 6 ta belgidan iborat bo‘lishi kerak.',
+                );
+                return;
+              }
+              if (np != cp) {
+                setSheetState(() => errorMsg = 'Parollar bir-biriga mos kelmadi.');
+                return;
+              }
+
+              setSheetState(() {
+                busy = true;
+                errorMsg = null;
+              });
+              try {
+                await Supabase.instance.client.functions.invoke(
+                  'sms-otp',
+                  body: <String, dynamic>{
+                    'action': 'reset_password',
+                    'phone': '+$normalized',
+                    'code': code,
+                    'new_password': np,
+                  },
+                );
+                if (!ctx.mounted) return;
+                Navigator.of(ctx).pop();
+                if (mounted) {
+                  _signInPhoneController.text = '+$normalized';
+                  _signInPasswordController.clear();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Parol muvaffaqiyatli yangilandi! Endi yangi parol bilan kiring.',
+                      ),
+                      backgroundColor: Color(0xFF10B981),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              } on FunctionException catch (e) {
+                final details = e.details;
+                final serverErr = details is Map && details['error'] != null
+                    ? details['error'].toString()
+                    : 'Parolni yangilab bo‘lmadi.';
+                setSheetState(() {
+                  errorMsg = serverErr;
+                  busy = false;
+                });
+              } catch (_) {
+                setSheetState(() {
+                  errorMsg = 'Tarmoq xatoligi. Qaytadan urinib ko‘ring.';
+                  busy = false;
+                });
+              }
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                22,
+                16,
+                22,
+                MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE2E8F0),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Parolni tiklash',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      step == 1
+                          ? 'Ro‘yxatdan o‘tgan telefon raqamingizni kiriting. Sizga 6 xonali SMS tasdiqlash kodi yuboriladi.'
+                          : 'Telefoningizga kelgan 6 xonali kodni va yangi parolingizni kiriting.',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFF64748B),
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (errorMsg != null) ...<Widget>[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF1F2),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFFECDD3)),
+                        ),
+                        child: Text(
+                          errorMsg!,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFE11D48),
+                          ),
+                        ),
+                      ),
+                    ],
+                    TextField(
+                      controller: phoneCtrl,
+                      enabled: step == 1 && !busy,
+                      keyboardType: TextInputType.phone,
+                      decoration: InputDecoration(
+                        labelText: 'Telefon raqam',
+                        hintText: '+998 90 123 45 67',
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                    if (step == 2) ...<Widget>[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: codeCtrl,
+                        enabled: !busy,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        decoration: InputDecoration(
+                          labelText: '6 xonali SMS kod',
+                          counterText: '',
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: newPassCtrl,
+                        enabled: !busy,
+                        obscureText: obscureNew,
+                        decoration: InputDecoration(
+                          labelText: 'Yangi parol (kamida 6 belgi)',
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              obscureNew
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                            onPressed: () =>
+                                setSheetState(() => obscureNew = !obscureNew),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: confirmPassCtrl,
+                        enabled: !busy,
+                        obscureText: obscureNew,
+                        decoration: InputDecoration(
+                          labelText: 'Yangi parolni tasdiqlang',
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: busy
+                            ? null
+                            : (step == 1 ? sendResetCode : submitNewPassword),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1677FF),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: Text(
+                          busy
+                              ? 'Kuting...'
+                              : (step == 1
+                                  ? 'Tasdiqlash kodini yuborish'
+                                  : 'Parolni yangilash'),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Center(
+                      child: Text(
+                        'Raqamingizga kira olmasangiz: huquqda@gmail.com',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    Future<void>.delayed(const Duration(milliseconds: 400), () {
+      phoneCtrl.dispose();
+      codeCtrl.dispose();
+      newPassCtrl.dispose();
+      confirmPassCtrl.dispose();
+    });
   }
 
   Widget _buildPinQuickUnlockView() {
@@ -1337,7 +1704,7 @@ class _IntroScreenState extends State<IntroScreen>
         _SolidPrimaryButton(
           label: 'Davom etish',
           icon: CupertinoIcons.paperplane_fill,
-          onPressed: _proceedToMockOtpScreen,
+          onPressed: _proceedToSmsOtpScreen,
         ),
       ],
     );
@@ -1378,8 +1745,9 @@ class _IntroScreenState extends State<IntroScreen>
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
             GestureDetector(
-              onTap: () => _showMessage(
-                'YAN LEGAL FIRM MChJ foydalanuvchilarning shaxsiy va yuridik ma’lumotlarini maxfiylik standartlariga muvofiq himoya qiladi.',
+              onTap: () => showYanLegalDocumentSheet(
+                context,
+                isPrivacyPolicy: true,
               ),
               child: const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -1404,8 +1772,9 @@ class _IntroScreenState extends State<IntroScreen>
               ),
             ),
             GestureDetector(
-              onTap: () => _showMessage(
-                'YAN360 platformasidan foydalanish orqali siz YAN LEGAL FIRM MChJ xizmat ko‘rsatish shartlariga rozilik bildirasiz.',
+              onTap: () => showYanLegalDocumentSheet(
+                context,
+                isPrivacyPolicy: false,
               ),
               child: const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -1671,11 +2040,11 @@ class _RoleOnboardingChoiceCard extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// STEP 1 OF 3: Mock OTP Input Screen
+// STEP 1 OF 3: Real SMS OTP Verification Screen (Eskiz.uz)
 // ═══════════════════════════════════════════════════════════════════════════
 
-class MockOtpVerificationScreen extends StatefulWidget {
-  const MockOtpVerificationScreen({
+class SmsOtpVerificationScreen extends StatefulWidget {
+  const SmsOtpVerificationScreen({
     super.key,
     required this.phoneNumber,
     required this.fullName,
@@ -1705,59 +2074,221 @@ class MockOtpVerificationScreen extends StatefulWidget {
   final String? guvohnomaBackFileName;
 
   @override
-  State<MockOtpVerificationScreen> createState() =>
-      _MockOtpVerificationScreenState();
+  State<SmsOtpVerificationScreen> createState() =>
+      _SmsOtpVerificationScreenState();
 }
 
-class _MockOtpVerificationScreenState extends State<MockOtpVerificationScreen> {
+class _SmsOtpVerificationScreenState extends State<SmsOtpVerificationScreen> {
   final TextEditingController _otpController = TextEditingController();
   final FocusNode _otpFocusNode = FocusNode();
 
+  Timer? _resendTimer;
+  int _resendSeconds = 0;
+  bool _isSending = false;
+  bool _isVerifying = false;
+  bool _smsSentOnce = false;
+  String? _errorText;
+  String? _statusText;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _sendSmsOtp();
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _otpController.dispose();
     _otpFocusNode.dispose();
     super.dispose();
   }
 
-  void _verifyMockOtp() {
-    final code = _otpController.text.trim();
-    if (code.length != 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: YanColors.primaryNavy,
-          content: Text(
-            '6 xonali tasdiqlash kodini kiriting (Test uchun: 000000)',
-          ),
-        ),
+  void _startCooldown(int seconds) {
+    _resendTimer?.cancel();
+    if (seconds <= 0) {
+      if (mounted) setState(() => _resendSeconds = 0);
+      return;
+    }
+    if (mounted) setState(() => _resendSeconds = seconds);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendSeconds <= 1) {
+        timer.cancel();
+        setState(() => _resendSeconds = 0);
+      } else {
+        setState(() => _resendSeconds -= 1);
+      }
+    });
+  }
+
+  Map<String, dynamic>? _decodeJsonMap(dynamic raw) {
+    if (raw is Map<String, dynamic>) return raw;
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is String && raw.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  Future<void> _sendSmsOtp() async {
+    if (_isSending || _resendSeconds > 0) return;
+
+    setState(() {
+      _isSending = true;
+      _errorText = null;
+      _statusText = 'SMS tasdiqlash kodi yuborilmoqda...';
+    });
+
+    try {
+      final res = await Supabase.instance.client.functions.invoke(
+        'sms-otp',
+        body: <String, dynamic>{
+          'action': 'send',
+          'phone': widget.phoneNumber,
+          'purpose': 'register',
+        },
       );
+
+      final data = _decodeJsonMap(res.data);
+      if (res.status == 200 && data?['sent'] == true) {
+        final cooldown = (data?['cooldown_seconds'] as num?)?.toInt() ?? 60;
+        if (!mounted) return;
+        setState(() {
+          _isSending = false;
+          _smsSentOnce = true;
+          _statusText =
+              '${widget.phoneNumber} raqamiga 6 xonali SMS kod yuborildi.';
+        });
+        _startCooldown(cooldown);
+        _otpFocusNode.requestFocus();
+        return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isSending = false;
+        _statusText = null;
+        _errorText = data?['error']?.toString() ??
+            'SMS yuborishda vaqtinchalik xatolik yuz berdi. Qaytadan urinib ko‘ring.';
+      });
+    } on FunctionException catch (e) {
+      debugPrint('sms-otp send FunctionException (${e.status}): ${e.details}');
+      final data = _decodeJsonMap(e.details);
+      final retrySec = (data?['retry_after_seconds'] as num?)?.toInt();
+      if (retrySec != null && retrySec > 0) {
+        _startCooldown(retrySec);
+      }
+      if (!mounted) return;
+      setState(() {
+        _isSending = false;
+        _statusText = null;
+        _errorText = data?['error']?.toString() ??
+            'SMS yuborishda xatolik yuz berdi. Birozdan so‘ng qaytadan urinib ko‘ring.';
+      });
+    } catch (e) {
+      debugPrint('sms-otp send network error: $e');
+      if (!mounted) return;
+      setState(() {
+        _isSending = false;
+        _statusText = null;
+        _errorText =
+            'Internet aloqasi uzilgan. Aloqani tekshirib, qaytadan urinib ko‘ring.';
+      });
+    }
+  }
+
+  Future<void> _verifySmsOtp() async {
+    if (_isVerifying) return;
+
+    final code = _otpController.text.replaceAll(RegExp(r'\D'), '');
+    if (code.length != 6) {
+      setState(() {
+        _errorText = 'SMS orqali kelgan 6 xonali kodni to‘liq kiriting.';
+      });
       return;
     }
 
     FocusScope.of(context).unfocus();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AccountPasswordSetupScreen(
-          phoneNumber: widget.phoneNumber,
-          fullName: widget.fullName,
-          dbRole: widget.dbRole,
-          uiRole: widget.uiRole,
-          associatedAdvocateId: widget.associatedAdvocateId,
-          stirNumber: widget.stirNumber,
-          advocateLicenseFile: widget.advocateLicenseFile,
-          advocateLicenseFileName: widget.advocateLicenseFileName,
-          guvohnomaFrontFile: widget.guvohnomaFrontFile,
-          guvohnomaFrontFileName: widget.guvohnomaFrontFileName,
-          guvohnomaBackFile: widget.guvohnomaBackFile,
-          guvohnomaBackFileName: widget.guvohnomaBackFileName,
-        ),
-      ),
-    );
+    setState(() {
+      _isVerifying = true;
+      _errorText = null;
+    });
+
+    try {
+      final res = await Supabase.instance.client.functions.invoke(
+        'sms-otp',
+        body: <String, dynamic>{
+          'action': 'verify',
+          'phone': widget.phoneNumber,
+          'code': code,
+        },
+      );
+
+      final data = _decodeJsonMap(res.data);
+      if (res.status == 200 && data?['verified'] == true) {
+        if (!mounted) return;
+        setState(() => _isVerifying = false);
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AccountPasswordSetupScreen(
+              phoneNumber: widget.phoneNumber,
+              fullName: widget.fullName,
+              dbRole: widget.dbRole,
+              uiRole: widget.uiRole,
+              associatedAdvocateId: widget.associatedAdvocateId,
+              stirNumber: widget.stirNumber,
+              advocateLicenseFile: widget.advocateLicenseFile,
+              advocateLicenseFileName: widget.advocateLicenseFileName,
+              guvohnomaFrontFile: widget.guvohnomaFrontFile,
+              guvohnomaFrontFileName: widget.guvohnomaFrontFileName,
+              guvohnomaBackFile: widget.guvohnomaBackFile,
+              guvohnomaBackFileName: widget.guvohnomaBackFileName,
+            ),
+          ),
+        );
+        return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isVerifying = false;
+        _errorText = data?['error']?.toString() ??
+            'Tasdiqlash kodi noto‘g‘ri. Qaytadan urinib ko‘ring.';
+      });
+    } on FunctionException catch (e) {
+      debugPrint('sms-otp verify FunctionException (${e.status}): ${e.details}');
+      final data = _decodeJsonMap(e.details);
+      if (!mounted) return;
+      setState(() {
+        _isVerifying = false;
+        _errorText = data?['error']?.toString() ??
+            'Tasdiqlash kodi noto‘g‘ri yoki muddati tugagan.';
+      });
+    } catch (e) {
+      debugPrint('sms-otp verify network error: $e');
+      if (!mounted) return;
+      setState(() {
+        _isVerifying = false;
+        _errorText =
+            'Internet aloqasi uzilgan. Aloqani tekshirib, qaytadan urinib ko‘ring.';
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final code = _otpController.text.trim();
+    final code = _otpController.text.replaceAll(RegExp(r'\D'), '');
 
     return Scaffold(
       backgroundColor: YanColors.background,
@@ -1832,50 +2363,12 @@ class _MockOtpVerificationScreenState extends State<MockOtpVerificationScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '${widget.phoneNumber} raqamiga 6 xonali tasdiqlash kodi yuborildi.',
+                          _statusText ??
+                              '${widget.phoneNumber} raqamiga 6 xonali SMS tasdiqlash kodi yuboriladi.',
                           style: const TextStyle(
                             color: YanColors.mutedText,
                             fontSize: 13.2,
                             height: 1.35,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-
-                        GestureDetector(
-                          onTap: () {
-                            setState(() => _otpController.text = '000000');
-                            _verifyMockOtp();
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 9,
-                            ),
-                            decoration: BoxDecoration(
-                              color: YanColors.lightBlue,
-                              borderRadius: BorderRadius.circular(13),
-                              border: Border.all(color: YanColors.border),
-                            ),
-                            child: const Row(
-                              children: <Widget>[
-                                Icon(
-                                  CupertinoIcons.sparkles,
-                                  size: 16,
-                                  color: YanColors.primaryBlue,
-                                ),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Eskiz.uz Test Rejimi: "000000" kiriting (Avto-to‘ldirish uchun bosing)',
-                                    style: TextStyle(
-                                      color: YanColors.primaryNavy,
-                                      fontSize: 11.8,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
                           ),
                         ),
                         const SizedBox(height: 18),
@@ -1898,9 +2391,11 @@ class _MockOtpVerificationScreenState extends State<MockOtpVerificationScreen> {
                                       : YanColors.white,
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color: active || char.isNotEmpty
-                                        ? YanColors.primaryBlue
-                                        : YanColors.border,
+                                    color: _errorText != null
+                                        ? const Color(0xFFDC2626)
+                                        : (active || char.isNotEmpty
+                                            ? YanColors.primaryBlue
+                                            : YanColors.border),
                                     width: active ? 1.8 : 1.15,
                                   ),
                                 ),
@@ -1925,22 +2420,100 @@ class _MockOtpVerificationScreenState extends State<MockOtpVerificationScreen> {
                               controller: _otpController,
                               focusNode: _otpFocusNode,
                               keyboardType: TextInputType.number,
+                              inputFormatters: <TextInputFormatter>[
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
                               maxLength: 6,
-                                        onChanged: (val) {
-                                setState(() {});
-                                if (val.trim().length == 6) {
-                                  _verifyMockOtp();
+                              onChanged: (val) {
+                                setState(() => _errorText = null);
+                                if (val.trim().length == 6 && !_isVerifying) {
+                                  _verifySmsOtp();
                                 }
                               },
                             ),
                           ),
                         ),
-                        const SizedBox(height: 18),
+
+                        if (_errorText != null) ...<Widget>[
+                          const SizedBox(height: 14),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFFDC2626)
+                                    .withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              _errorText!,
+                              style: const TextStyle(
+                                color: Color(0xFFB91C1C),
+                                fontSize: 12.6,
+                                fontWeight: FontWeight.w600,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: <Widget>[
+                            Text(
+                              _isSending
+                                  ? 'Yuborilmoqda...'
+                                  : (_resendSeconds > 0
+                                      ? 'Qayta yuborish: ${_resendSeconds}s'
+                                      : (_smsSentOnce
+                                          ? 'SMS kelmadimi?'
+                                          : 'Kod yuborilmadi')),
+                              style: const TextStyle(
+                                color: YanColors.mutedText,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: (_isSending || _resendSeconds > 0)
+                                  ? null
+                                  : _sendSmsOtp,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(
+                                'Kodni qayta yuborish',
+                                style: TextStyle(
+                                  fontSize: 12.8,
+                                  fontWeight: FontWeight.w700,
+                                  color: (_isSending || _resendSeconds > 0)
+                                      ? YanColors.subtleText
+                                      : YanColors.primaryBlue,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
 
                         _SolidPrimaryButton(
-                          label: 'Tasdiqlash va Parol yaratish',
+                          label: _isVerifying
+                              ? 'Tekshirilmoqda...'
+                              : 'Tasdiqlash va Parol yaratish',
                           icon: CupertinoIcons.arrow_right,
-                          onPressed: _verifyMockOtp,
+                          isLoading: _isVerifying,
+                          onPressed: _isVerifying ? null : _verifySmsOtp,
                         ),
                       ],
                     ),
@@ -2031,6 +2604,9 @@ class _AccountPasswordSetupScreenState
       _passwordController.text.isNotEmpty &&
       _passwordController.text == _confirmPasswordController.text;
 
+  /// Uploads advocate verification documents strictly to the PRIVATE
+  /// `advocate_licenses` bucket under `<advocateUuid>/<docLabel>.<ext>`.
+  /// Never falls back to `chat_media` and never generates public URLs.
   Future<String> _uploadSingleVerificationDoc({
     required File file,
     required String? originalName,
@@ -2042,36 +2618,17 @@ class _AccountPasswordSetupScreenState
     final validExt = <String>['jpg', 'jpeg', 'png', 'webp', 'pdf'].contains(ext)
         ? ext
         : 'jpg';
-    final objectPath =
-        'advocate_licenses/${safeAdvocateName}_${advocateUuid}_$docLabel.$validExt';
+    final cleanName = safeAdvocateName.isEmpty ? 'advokat' : safeAdvocateName;
+    final objectPath = '$advocateUuid/${cleanName}_$docLabel.$validExt';
 
-    try {
-      await Supabase.instance.client.storage
-          .from('advocate_licenses')
-          .upload(
-            objectPath,
-            file,
-            fileOptions: const FileOptions(upsert: true),
-          );
-      return Supabase.instance.client.storage
-          .from('advocate_licenses')
-          .getPublicUrl(objectPath);
-    } catch (_) {
-      try {
-        await Supabase.instance.client.storage
-            .from('chat_media')
-            .upload(
-              objectPath,
-              file,
-              fileOptions: const FileOptions(upsert: true),
-            );
-        return Supabase.instance.client.storage
-            .from('chat_media')
-            .getPublicUrl(objectPath);
-      } catch (_) {
-        return objectPath;
-      }
-    }
+    await Supabase.instance.client.storage
+        .from('advocate_licenses')
+        .upload(
+          objectPath,
+          file,
+          fileOptions: const FileOptions(upsert: true),
+        );
+    return objectPath;
   }
 
   Future<String?> _uploadAdvocateLicenseToSupabase({
@@ -2124,7 +2681,7 @@ class _AccountPasswordSetupScreenState
           'stir_number': widget.stirNumber ?? '',
           'bucket_id': 'advocate_licenses',
           'license_file_path': licenseUrl,
-          'license_file_url': licenseUrl,
+          'license_file_url': '',
           'guvohnoma_front_url': guvohnomaFrontUrl ?? '',
           'guvohnoma_back_url': guvohnomaBackUrl ?? '',
           'verification_status': 'pending',
@@ -2138,7 +2695,7 @@ class _AccountPasswordSetupScreenState
             'full_name': '$fullName (STIR: ${widget.stirNumber ?? "-"})',
             'phone': phone,
             'license_file_path': licenseUrl,
-            'license_file_url': licenseUrl,
+            'license_file_url': '',
             'verification_status': 'pending',
           },
         );
@@ -2954,7 +3511,10 @@ class _MainDashboardState extends State<MainDashboard>
   Widget _buildActiveScreen(UserProfileData profile) {
     final role = profile.roleType;
     if (_selectedTab == 3) {
-      return const ProfilPage(key: ValueKey<String>('tab-profil'));
+      return ProfilPage(
+        key: const ValueKey<String>('tab-profil'),
+        onOpenAdvokatxona: () => setState(() => _selectedTab = 2),
+      );
     }
 
     switch (role) {
@@ -6676,8 +7236,16 @@ class _ArizaFileDeliveryMeta {
 
   /// Ensures background profile envelope polling never downgrades `accepted` or `rejected` back to `null`!
   static String? mergeMediaMeta(String? currentMeta, String? incomingMeta) {
-    if (incomingMeta == null || incomingMeta.isEmpty) return currentMeta;
-    if (currentMeta == null || currentMeta.isEmpty) return incomingMeta;
+    if (incomingMeta == null ||
+        incomingMeta.isEmpty ||
+        E2eeService.isDecryptionErrorPlaceholder(incomingMeta)) {
+      return currentMeta;
+    }
+    if (currentMeta == null ||
+        currentMeta.isEmpty ||
+        E2eeService.isDecryptionErrorPlaceholder(currentMeta)) {
+      return incomingMeta;
+    }
     if (currentMeta.startsWith('ARIZA_FILE_V2|') &&
         incomingMeta.startsWith('ARIZA_FILE_V2|')) {
       final cur = tryParse(currentMeta, '');
@@ -7026,29 +7594,30 @@ class _YanE2eeCryptoEngine {
       }
       env['last_seen'] = nowIso;
 
-      final roomsRaw = env['rooms'];
-      final rooms = (roomsRaw is Map)
-          ? Map<String, dynamic>.from(roomsRaw)
-          : <String, dynamic>{};
+      // Privacy & Egress Fix: scrub legacy `rooms` chat metadata out of `profiles.public_key`
+      // and store all E2EEv2 messages exclusively in participant-only RLS `public.chat_messages`.
+      env.remove('rooms');
 
-      if (roomKey != null) {
-        final roomEntryRaw = rooms[roomKey];
-        final roomEntry = (roomEntryRaw is Map)
-            ? Map<String, dynamic>.from(roomEntryRaw)
-            : <String, dynamic>{};
-
-        if (myRoomMessages != null) {
-          final trimmed = myRoomMessages.length > 60
-              ? myRoomMessages.sublist(myRoomMessages.length - 60)
-              : myRoomMessages;
-          roomEntry['messages'] = trimmed;
+      if (roomKey != null && myRoomMessages != null && myRoomMessages.isNotEmpty) {
+        final trimmed = myRoomMessages.length > 60
+            ? myRoomMessages.sublist(myRoomMessages.length - 60)
+            : myRoomMessages;
+        final uuidRe = RegExp(
+          r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+        );
+        final rowsToUpsert = trimmed.where((m) {
+          final sid = (m['sender_id']?.toString() ?? '').trim();
+          final rid = (m['receiver_id']?.toString() ?? '').trim();
+          return sid == authUser.id && uuidRe.hasMatch(sid) && uuidRe.hasMatch(rid);
+        }).toList();
+        if (rowsToUpsert.isNotEmpty) {
+          try {
+            await Supabase.instance.client
+                .from('chat_messages')
+                .upsert(rowsToUpsert, onConflict: 'id');
+          } catch (_) {}
         }
-        if (lastSeenInRoomIso != null) {
-          roomEntry['last_seen_by_me'] = lastSeenInRoomIso;
-        }
-        rooms[roomKey] = roomEntry;
       }
-      env['rooms'] = rooms;
 
       if (newAdvocateRatingEntry != null) {
         final rawList = env['advocate_ratings'];
@@ -7862,7 +8431,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     });
 
     _offlinePollAndHeartbeatTimer = Timer.periodic(
-      const Duration(seconds: 2),
+      const Duration(seconds: 15),
       (_) {
         if (!mounted) return;
         if (_isMyAppInForeground) {
@@ -7932,6 +8501,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     final ready = await E2eeService.instance.prepareRoomKey(
       _roomKey,
       _peerUserId,
+      forceRefresh: true,
     );
     if (mounted) {
       setState(() => _isE2eeV2Active = ready);
@@ -8264,7 +8834,10 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     bool? isOnline,
     Map<String, dynamic>? newAdvocateRatingEntry,
   }) async {
-    final list = await Future.wait(_messages.map((m) => m.toServerJsonAsync(_roomKey)));
+    final validMessages = _messages.where((m) =>
+        !E2eeService.isDecryptionErrorPlaceholder(m.text) &&
+        !E2eeService.isDecryptionErrorPlaceholder(m.mediaMeta));
+    final list = await Future.wait(validMessages.map((m) => m.toServerJsonAsync(_roomKey)));
     final nowIso = DateTime.now().toUtc().toIso8601String();
     await _YanE2eeCryptoEngine.updateMyProfileE2eeEnvelope(
       roomKey: _roomKey,
@@ -8279,14 +8852,65 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     if (_isPollingProfiles) return;
     _isPollingProfiles = true;
     try {
-      final rows = await Supabase.instance.client
-          .from('profiles')
-          .select()
-          .inFilter('id', <String>[_myUserId, _peerUserId]);
       var changed = false;
       final newlySeenIncomingIds = <String>[];
       final now = DateTime.now();
       final normPeer = _YanE2eeCryptoEngine.normalizeParticipantId(_peerUserId);
+
+      // 1. Primary source: participant-only RLS `public.chat_messages` table
+      try {
+        final dbMsgs = await Supabase.instance.client
+            .from('chat_messages')
+            .select()
+            .eq('room_key', _roomKey)
+            .order('sent_at', ascending: true)
+            .limit(100);
+        for (final item in dbMsgs) {
+          if (item is Map) {
+            final incoming = await _ChatMessageItem.fromServerJsonAsync(
+              Map<String, dynamic>.from(item),
+              _roomKey,
+            );
+            if (!_belongsToThisRoom(incoming)) continue;
+            final idx = _messages.indexWhere((m) => m.id == incoming.id);
+            if (idx < 0) {
+              final resolved =
+                  (_isMyAppInForeground && !incoming.isMine(_myUserId))
+                  ? incoming.copyWith(isSeen: true, seenAt: now)
+                  : incoming;
+              _messages.add(resolved);
+              if (_isMyAppInForeground && !incoming.isMine(_myUserId)) {
+                newlySeenIncomingIds.add(incoming.id);
+              }
+              changed = true;
+            } else {
+              if (!_messages[idx].isSeen && incoming.isSeen) {
+                _messages[idx] = _messages[idx].copyWith(
+                  isSeen: true,
+                  seenAt: incoming.seenAt ?? now,
+                );
+                changed = true;
+              }
+              final mergedMeta = _ArizaFileDeliveryMeta.mergeMediaMeta(
+                _messages[idx].mediaMeta,
+                incoming.mediaMeta,
+              );
+              if (mergedMeta != _messages[idx].mediaMeta) {
+                _messages[idx] = _messages[idx].copyWith(
+                  mediaMeta: mergedMeta,
+                );
+                changed = true;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+
+      // 2. Lightweight peer presence lookup from `profiles`
+      final rows = await Supabase.instance.client
+          .from('profiles')
+          .select('id, public_key')
+          .inFilter('id', <String>[_myUserId, _peerUserId]);
 
       for (final rawRow in rows) {
         final row = Map<String, dynamic>.from(rawRow as Map);
@@ -8539,6 +9163,15 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
         },
       );
     } catch (_) {}
+
+    if (messageIds.isNotEmpty) {
+      try {
+        await Supabase.instance.client
+            .from('chat_messages')
+            .update(<String, dynamic>{'is_seen': true, 'seen_at': nowIso})
+            .inFilter('id', messageIds);
+      } catch (_) {}
+    }
 
     await _syncMyRoomStateToProfileEnvelope(isOnline: true);
   }
@@ -11724,14 +12357,12 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
             ContractLinkRepository.instance.findInvitationById(embeddedInv.id) ??
             embeddedInv;
         final myAuthId = Supabase.instance.client.auth.currentUser?.id ?? '';
-        final myRoleStr = widget.profile.role == UserRole.advokat
-            ? 'advocate'
-            : 'client';
+        // Match strictly by participant ID (never by role string) so the receiver
+        // ALWAYS sees Qabul qilish / Rad etish and the sender NEVER sees them.
         final iAmSender =
             YanRoleDataCatalog.isSameParticipant(inv.senderId, _myUserId) ||
             (myAuthId.isNotEmpty &&
-                YanRoleDataCatalog.isSameParticipant(inv.senderId, myAuthId)) ||
-            (inv.senderRole.isNotEmpty && inv.senderRole == myRoleStr);
+                YanRoleDataCatalog.isSameParticipant(inv.senderId, myAuthId));
         final canRespond = !iAmSender && inv.isPending;
 
         final statusColor = inv.isAccepted
@@ -11743,177 +12374,279 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
             ? const Color(0xFFECFDF5)
             : inv.isRejected
             ? const Color(0xFFFFF1F2)
-            : const Color(0xFFEBF4FF);
+            : const Color(0xFFEFF6FF);
         final statusLabel = inv.isAccepted
-            ? '✓ TASDIQLANDI • ID LAR ULANDI'
+            ? 'Tasdiqlandi'
             : inv.isRejected
-            ? '✕ RAD ETILDI'
-            : '● RASMIY SHARTNOMA TAKLIFI';
+            ? 'Rad etildi'
+            : 'Shartnoma taklifi';
+        final statusIcon = inv.isAccepted
+            ? Icons.verified_rounded
+            : inv.isRejected
+            ? Icons.cancel_rounded
+            : Icons.handshake_rounded;
+
+        final cleanId = inv.id.trim();
+        final shortRef = cleanId.length > 10
+            ? '#${cleanId.substring(cleanId.length - 6)}'
+            : '#$cleanId';
 
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: <Color>[Color(0xFFFFFFFF), Color(0xFFF3F8FF)],
-            ),
-            borderRadius: BorderRadius.circular(22),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: inv.isAccepted
-                  ? const Color(0xFF10B981)
+                  ? const Color(0xFFA7F3D0)
                   : inv.isRejected
-                  ? const Color(0xFFFDA4AF)
-                  : const Color(0xFF93C5FD),
-              width: 1.5,
+                  ? const Color(0xFFFECDD3)
+                  : const Color(0xFFE2E8F0),
+              width: 1,
             ),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: statusColor.withValues(alpha: 0.1),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: <Widget>[
+              // Header row: status pill + compact 1-tap copyable reference code
               Row(
                 children: <Widget>[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusBg,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                    child: Text(
-                      statusLabel,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        color: statusColor,
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusBg,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(statusIcon, size: 12.5, color: statusColor),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              statusLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: statusColor,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  Text(
-                    inv.id,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF94A3B8),
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Clipboard.setData(ClipboardData(text: cleanId));
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text('Shartnoma raqami nusxalandi: $cleanId'),
+                            backgroundColor: const Color(0xFF0F172A),
+                            behavior: SnackBarBehavior.floating,
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            shortRef,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.copy_rounded,
+                            size: 11.5,
+                            color: Color(0xFF64748B),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 11),
               Text(
                 inv.senderRole == 'advocate'
-                    ? 'Advokatdan shaxsiy hamkorlik taklifi'
-                    : 'Mijozdan shaxsiy advokat shartnoma so‘rovi',
+                    ? 'Advokat hamkorlik taklifi'
+                    : 'Shartnoma so‘rovi',
                 style: const TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w900,
-                  color: Color(0xFF0B1F3A),
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF0F172A),
+                  letterSpacing: -0.2,
                 ),
               ),
-              const SizedBox(height: 8),
-              // Mutual Visible IDs Box (Both Advocate ID & Client ID visible to both!)
+              const SizedBox(height: 10),
+              // Clean parties block (names only, no raw UUID clutter)
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF8FBFF),
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(color: const Color(0xFFDCEBFF)),
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      'Advokat: ${inv.advocateName}  •  ID: ${ContractLinkRepository.instance.shortDisplayId(inv.advocateId)}',
-                      style: const TextStyle(
-                        fontSize: 11.4,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0B1F3A),
-                      ),
+                    Row(
+                      children: <Widget>[
+                        const Icon(
+                          Icons.gavel_rounded,
+                          size: 13.5,
+                          color: Color(0xFF64748B),
+                        ),
+                        const SizedBox(width: 7),
+                        const Text(
+                          'Advokat:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            inv.advocateName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Mijoz: ${inv.clientName}  •  ID: ${ContractLinkRepository.instance.shortDisplayId(inv.clientId)}',
-                      style: const TextStyle(
-                        fontSize: 11.4,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF1677FF),
-                      ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: <Widget>[
+                        const Icon(
+                          Icons.person_outline_rounded,
+                          size: 14,
+                          color: Color(0xFF64748B),
+                        ),
+                        const SizedBox(width: 7),
+                        const Text(
+                          'Mijoz:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            inv.clientName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF1677FF),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 9),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0F7FF),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const Text(
-                      'Murojaat / Masala bayoni:',
-                      style: TextStyle(
-                        fontSize: 10.8,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF64748B),
+              if (inv.caseSummary.trim().isNotEmpty) ...<Widget>[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9).withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      const Text(
+                        'Masala',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF64748B),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      inv.caseSummary,
-                      style: const TextStyle(
-                        fontSize: 12.6,
-                        height: 1.42,
-                        color: Color(0xFF0B1F3A),
+                      const SizedBox(height: 3),
+                      Text(
+                        inv.caseSummary.trim(),
+                        style: const TextStyle(
+                          fontSize: 12.8,
+                          height: 1.4,
+                          color: Color(0xFF0F172A),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
+              ],
               if (inv.isAccepted) ...<Widget>[
                 const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
+                    horizontal: 10,
+                    vertical: 8,
                   ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFECFDF5),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.4),
-                    ),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Row(
                     children: <Widget>[
                       Icon(
-                        Icons.verified_rounded,
-                        size: 17,
+                        Icons.check_circle_rounded,
+                        size: 15,
                         color: Color(0xFF059669),
                       ),
-                      SizedBox(width: 8),
+                      SizedBox(width: 7),
                       Expanded(
                         child: Text(
-                          'Shartnoma tasdiqlandi! ID lar o‘zaro ulandi — audio va video qo‘ng‘iroqlar endi ochiq.',
+                          'Shartnoma faol — audio va video qo‘ng‘iroqlar ochiq',
                           style: TextStyle(
-                            fontSize: 11.6,
-                            fontWeight: FontWeight.w800,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
                             color: Color(0xFF059669),
                           ),
                         ),
@@ -11925,17 +12658,21 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                 const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFFFF1F2),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFFECDD3)),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    'Rad etish sababi: ${inv.rejectionReason.isEmpty ? "Ko‘rsatilmagan" : inv.rejectionReason}',
+                    inv.rejectionReason.trim().isEmpty
+                        ? 'Taklif rad etildi'
+                        : 'Sabab: ${inv.rejectionReason.trim()}',
                     style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 11.8,
+                      fontWeight: FontWeight.w600,
                       color: Color(0xFFE11D48),
                     ),
                   ),
@@ -11945,34 +12682,32 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                 Row(
                   children: <Widget>[
                     Expanded(
-                      child: OutlinedButton.icon(
+                      child: OutlinedButton(
                         onPressed: () => _handleRejectContractInvitation(inv),
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          size: 16,
-                          color: Color(0xFFE11D48),
-                        ),
-                        label: const Text(
-                          'Rad etish',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFFE11D48),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFE11D48),
+                          backgroundColor: const Color(0xFFFFF1F2),
+                          side: const BorderSide(color: Color(0xFFFECDD3)),
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
                           ),
                         ),
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFFF1F2),
-                          side: const BorderSide(color: Color(0xFFFDA4AF)),
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(13),
+                        child: const Text(
+                          'Rad etish',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: ElevatedButton.icon(
+                      child: ElevatedButton(
                         onPressed: () async {
                           HapticFeedback.mediumImpact();
                           await ContractLinkRepository.instance
@@ -11982,7 +12717,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text(
-                                  'Shartnoma tasdiqlandi! Endi audio va video qo‘ng‘iroqlar faol.',
+                                  'Shartnoma tasdiqlandi! Endi qo‘ng‘iroqlar faol.',
                                 ),
                                 backgroundColor: Color(0xFF10B981),
                                 behavior: SnackBarBehavior.floating,
@@ -11990,21 +12725,23 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                             );
                           }
                         },
-                        icon: const Icon(Icons.check_rounded, size: 16),
-                        label: const Text(
-                          'Qabul qilish',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF10B981),
                           foregroundColor: Colors.white,
                           elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(13),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                        ),
+                        child: const Text(
+                          'Qabul qilish',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
@@ -12013,23 +12750,36 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                 ),
               ] else ...<Widget>[
                 const SizedBox(height: 10),
-                const Row(
-                  children: <Widget>[
-                    Icon(
-                      Icons.hourglass_top_rounded,
-                      size: 14,
-                      color: Color(0xFF1677FF),
-                    ),
-                    SizedBox(width: 6),
-                    Text(
-                      'Ikkinchi tomon javobi kutilmoqda...',
-                      style: TextStyle(
-                        fontSize: 11.6,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF1677FF),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.schedule_rounded,
+                        size: 14,
+                        color: Color(0xFF64748B),
                       ),
-                    ),
-                  ],
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Javob kutilmoqda',
+                          style: TextStyle(
+                            fontSize: 11.6,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ],
@@ -14181,6 +14931,42 @@ class _YanGlobalCallCenter with WidgetsBindingObserver {
   }
 }
 
+class _YanCallForegroundService {
+  static const MethodChannel _channel = MethodChannel(
+    'com.yan360.app/call_service',
+  );
+
+  static Future<void> start({
+    required String peerName,
+    required bool isVideo,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      final cleanPeer = peerName.trim();
+      await _channel.invokeMethod<bool>('startCallService', <String, dynamic>{
+        'title': isVideo
+            ? 'YAN360 • Video qo‘ng‘iroq'
+            : 'YAN360 • Ovozli qo‘ng‘iroq',
+        'body': cleanPeer.isNotEmpty
+            ? '$cleanPeer bilan suhbat davom etmoqda'
+            : 'Qo‘ng‘iroqqa qaytish uchun bosing',
+        'isVideo': isVideo,
+      });
+    } catch (e) {
+      debugPrint('Call foreground service start warning: $e');
+    }
+  }
+
+  static Future<void> stop() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('stopCallService');
+    } catch (e) {
+      debugPrint('Call foreground service stop warning: $e');
+    }
+  }
+}
+
 class _E2eeLiveCallScreen extends StatefulWidget {
   final String callId;
   final String peerId;
@@ -14407,6 +15193,13 @@ class _E2eeLiveCallScreenState extends State<_E2eeLiveCallScreen>
         debugPrint('Audio routing initialization warning (non-fatal): $e');
       }
 
+      unawaited(
+        _YanCallForegroundService.start(
+          peerName: widget.peerName,
+          isVideo: wantVideo,
+        ),
+      );
+
       await _ensurePeerConnectionCreated();
       if (mounted && !_closed) setState(() {});
     } catch (error) {
@@ -14612,6 +15405,76 @@ class _E2eeLiveCallScreenState extends State<_E2eeLiveCallScreen>
     }
   }
 
+  /// Re-syncs all active remote RTCRtpReceiver tracks into `_remoteStream` and
+  /// rebinds `_remoteRenderer.srcObject`. Critical for mid-call voice -> video
+  /// upgrades where Unified Plan reuses an existing video transceiver without
+  /// firing `pc.onTrack` a second time.
+  Future<void> _syncRemoteTracksFromReceivers({
+    bool forceVideoRebind = false,
+  }) async {
+    if (_closed || !mounted || _peerConnection == null) return;
+    try {
+      final receivers = await _peerConnection!.getReceivers();
+      final remoteVideoTracks = <MediaStreamTrack>[];
+      final remoteAudioTracks = <MediaStreamTrack>[];
+
+      for (final r in receivers) {
+        final t = r.track;
+        if (t == null) continue;
+        if (t.kind == 'video') {
+          t.enabled = true;
+          remoteVideoTracks.add(t);
+        } else if (t.kind == 'audio') {
+          t.enabled = true;
+          remoteAudioTracks.add(t);
+        }
+      }
+
+      if (remoteVideoTracks.isEmpty && remoteAudioTracks.isEmpty) return;
+
+      final currentVideoIds =
+          _remoteStream?.getVideoTracks().map((t) => t.id).toSet() ??
+          <String?>{};
+      final missingVideo = remoteVideoTracks.any(
+        (t) => !currentVideoIds.contains(t.id),
+      );
+
+      if (_remoteStream == null || missingVideo || forceVideoRebind) {
+        if (missingVideo || _remoteStream == null) {
+          final merged = await createLocalMediaStream(
+            'remote_merged_${widget.callId}_${DateTime.now().millisecondsSinceEpoch}',
+          );
+          for (final t in remoteAudioTracks) {
+            await merged.addTrack(t);
+          }
+          for (final t in remoteVideoTracks) {
+            await merged.addTrack(t);
+          }
+          if (_ownsRemoteStream && _remoteStream != null) {
+            try {
+              await _remoteStream!.dispose();
+            } catch (_) {}
+          }
+          _remoteStream = merged;
+          _ownsRemoteStream = true;
+        }
+
+        if (_renderersInitialized && _remoteStream != null) {
+          _remoteRenderer.srcObject = null;
+          _remoteRenderer.srcObject = _remoteStream;
+        }
+      }
+
+      if (mounted && !_closed && remoteVideoTracks.isNotEmpty) {
+        setState(() {
+          _hasRemoteVideoTrack = true;
+        });
+      }
+    } catch (e) {
+      debugPrint('Syncing remote WebRTC receiver tracks warning: $e');
+    }
+  }
+
   Future<void> _startCallerWebRtcOffer() async {
     if (_webrtcOfferSent || _webrtcOfferInProgress || _closed) return;
     _webrtcOfferInProgress = true;
@@ -14675,6 +15538,23 @@ class _E2eeLiveCallScreenState extends State<_E2eeLiveCallScreen>
       }
       _queuedRemoteCandidates.clear();
 
+      try {
+        final transceivers = await pc.getTransceivers();
+        for (final t in transceivers) {
+          if (t.receiver.track?.kind == 'video' ||
+              t.sender.track?.kind == 'video') {
+            final dir = await t.getDirection();
+            if (dir == TransceiverDirection.Inactive) {
+              await t.setDirection(
+                _isVideoEnabled
+                    ? TransceiverDirection.SendRecv
+                    : TransceiverDirection.RecvOnly,
+              );
+            }
+          }
+        }
+      } catch (_) {}
+
       final answer = await pc.createAnswer(<String, dynamic>{
         'mandatory': <String, dynamic>{
           'OfferToReceiveAudio': true,
@@ -14689,6 +15569,7 @@ class _E2eeLiveCallScreenState extends State<_E2eeLiveCallScreen>
           'type': answer.type,
         },
       );
+      await _syncRemoteTracksFromReceivers(forceVideoRebind: true);
     } catch (error) {
       debugPrint('Handling WebRTC offer failed: $error');
       _showMediaPermissionMessage('Ovozli ulanishni o‘rnatib bo‘lmadi.');
@@ -14711,6 +15592,9 @@ class _E2eeLiveCallScreenState extends State<_E2eeLiveCallScreen>
         await _peerConnection!.addCandidate(c);
       }
       _queuedRemoteCandidates.clear();
+      await _syncRemoteTracksFromReceivers(
+        forceVideoRebind: _isPeerVideoEnabled,
+      );
     } catch (_) {}
   }
 
@@ -14849,11 +15733,15 @@ class _E2eeLiveCallScreenState extends State<_E2eeLiveCallScreen>
             : 'canceled',
       );
     } else if (action == 'media_state') {
+      final peerVideoOn = sig['call_type'] == 'video';
       if (mounted) {
         setState(() {
-          _isPeerVideoEnabled = sig['call_type'] == 'video';
+          _isPeerVideoEnabled = peerVideoOn;
           _isPeerMuted = sig['is_muted'] == true;
         });
+      }
+      if (peerVideoOn) {
+        unawaited(_syncRemoteTracksFromReceivers(forceVideoRebind: true));
       }
     }
   }
@@ -15075,6 +15963,12 @@ class _E2eeLiveCallScreenState extends State<_E2eeLiveCallScreen>
     if (mounted && !_closed) {
       setState(() => _isVideoEnabled = nextVideo);
     }
+    unawaited(
+      _YanCallForegroundService.start(
+        peerName: widget.peerName,
+        isVideo: nextVideo,
+      ),
+    );
     _sendSignal('media_state');
   }
 
@@ -15159,6 +16053,7 @@ class _E2eeLiveCallScreenState extends State<_E2eeLiveCallScreen>
     _noAnswerTimeoutTimer?.cancel();
     _callClockTimer?.cancel();
     _peerDisconnectTimer?.cancel();
+    unawaited(_YanCallForegroundService.stop());
     _YanGlobalCallCenter.instance.clearActiveCall(widget.callId);
     _cleanupWebRtcResources(disposeRenderers: false);
 
@@ -15183,6 +16078,7 @@ class _E2eeLiveCallScreenState extends State<_E2eeLiveCallScreen>
     _YanGlobalCallCenter.instance.latestSignalNotifier.removeListener(
       _onGlobalCallSignal,
     );
+    unawaited(_YanCallForegroundService.stop());
     _YanGlobalCallCenter.instance.clearActiveCall(widget.callId);
     _cleanupWebRtcResources(disposeRenderers: true);
     _pulseController.dispose();
@@ -18985,21 +19881,33 @@ Future<List<LawyerDirectoryProfile>> fetchRegisteredLawyersFromSupabase() async 
         }
       } catch (_) {}
 
+      final verifiedAdvocateIds = <String>{};
+      var hasVerifiedSource = false;
       try {
-        final licRows = await Supabase.instance.client
-            .from('advocate_licenses')
-            .select();
+        List<dynamic> licRows;
+        try {
+          licRows = await Supabase.instance.client
+              .from('verified_advocates_public')
+              .select('advocate_id, full_name, stir_number, verification_status');
+          hasVerifiedSource = true;
+        } catch (_) {
+          licRows = await Supabase.instance.client
+              .from('advocate_licenses')
+              .select('advocate_id, full_name, stir_number, verification_status')
+              .inFilter('verification_status', <String>['verified', 'approved']);
+          hasVerifiedSource = true;
+        }
+
         for (final item in licRows) {
           final map = Map<String, dynamic>.from(item as Map);
           final id = map['advocate_id']?.toString() ?? map['id']?.toString() ?? '';
-          if (id.isNotEmpty) {
+          final st = (map['verification_status']?.toString() ?? '').trim().toLowerCase();
+          if (id.isNotEmpty && (st == 'verified' || st == 'approved')) {
+            verifiedAdvocateIds.add(id);
             final existing = byId[id] ?? <String, dynamic>{'id': id};
             if ((existing['full_name']?.toString() ?? '').trim().isEmpty &&
                 (map['full_name']?.toString() ?? '').trim().isNotEmpty) {
               existing['full_name'] = map['full_name'];
-            }
-            if ((map['phone']?.toString() ?? '').trim().isNotEmpty) {
-              existing['phone'] = map['phone'];
             }
             if ((map['stir_number']?.toString() ?? '').trim().isNotEmpty) {
               existing['license_number'] = 'STIR: ${map['stir_number']}';
@@ -19009,7 +19917,14 @@ Future<List<LawyerDirectoryProfile>> fetchRegisteredLawyersFromSupabase() async 
         }
       } catch (_) {}
 
-      final parsed = byId.values.map((map) {
+      // Exclude unverified (pending / rejected) self-registered advocates from Advokatxona
+      final visibleAdvocates = hasVerifiedSource
+          ? byId.entries
+              .where((e) => verifiedAdvocateIds.contains(e.key))
+              .map((e) => e.value)
+          : byId.values;
+
+      final parsed = visibleAdvocates.map((map) {
         final base = LawyerDirectoryProfile.fromSupabaseMap(map);
         final normId = _YanE2eeCryptoEngine.normalizeParticipantId(base.id);
         final starsList = ratingBuckets[normId];
@@ -19050,4 +19965,119 @@ Future<List<LawyerDirectoryProfile>> fetchRegisteredLawyersFromSupabase() async 
     // Keep current list on network error
   }
   return YanRoleDataCatalog.registeredLawyers.value;
+}
+
+
+/// Opens the full scrollable Privacy Policy or Terms of Service sheet
+/// (including non-government disclaimer and account deletion details).
+Future<void> showYanLegalDocumentSheet(
+  BuildContext context, {
+  required bool isPrivacyPolicy,
+}) async {
+  final title = isPrivacyPolicy ? 'Maxfiylik siyosati' : 'Foydalanish shartlari';
+  final body = isPrivacyPolicy
+      ? 'YAN360 (com.yan360.app) — «YAN LEGAL FIRM» MChJ\n'
+          'Oxirgi yangilanish: 13.12.2026\n\n'
+          'DAVLAT ORGANLARIGA ALOQADOR EMASLIK HAQIDA OGOHLANTIRISH:\n'
+          'YAN360 xususiy LegalTech platformasi bo‘lib, O‘zbekiston Respublikasining hech qanday davlat organi, sudi yoki vazirligi bilan bog‘liq emas.\n\n'
+          '1. Yig‘iladigan ma’lumotlar:\n'
+          '• Hisob ma’lumotlari: ism-familiya, telefon raqami (+998), rol (mijoz, advokat, yordamchi).\n'
+          '• Advokatlar uchun: STIR (INN), litsenziya va guvohnoma rasmlari.\n'
+          '• Ish jildi va arizalar: foydalanuvchi kiritgan hujjatlar, shartnomalar va sud sanalari.\n'
+          '• Shifrlangan chat va qo‘ng‘iroqlar: yozishmalar va fayllar End-to-End (X25519 + ChaCha20-Poly1305) shifrlanadi. Audio/video qo‘ng‘iroqlar (WebRTC) real vaqtda ishlaydi va serverda yozib olinmaydi.\n'
+          '• Texnik ma’lumotlar: push-bildirishnomalar uchun qurilma FCM tokeni.\n\n'
+          '2. Uchinchi tomon infratuzilmasi:\n'
+          '• Supabase (ma’lumotlar bazasi va fayl saqlash), Google Firebase (push-bildirishnomalar), Metered.ca (WebRTC TURN ulanish), Eskiz.uz (SMS tasdiqlash).\n'
+          '• Ma’lumotlaringiz reklama maqsadida sotilmaydi va uchinchi shaxslarga berilmaydi.\n\n'
+          '3. Hisobni va ma’lumotlarni o‘chirish:\n'
+          'Ilova ichida Profil → Hisobni o‘chirish bo‘limi orqali istalgan vaqtda hisobingizni butunlay o‘chirishingiz mumkin.\n\n'
+          'Aloqa: huquqda@gmail.com (YAN LEGAL FIRM MChJ, Toshkent)'
+      : 'YAN360 (com.yan360.app) — «YAN LEGAL FIRM» MChJ\n'
+          'Oxirgi yangilanish: 13.12.2026\n\n'
+          'MUHIM ESLATMA:\n'
+          'YAN360 — «YAN LEGAL FIRM» MChJ tomonidan boshqariladigan xususiy platforma bo‘lib, davlat organi yoki sud muassasasi emas.\n\n'
+          '1. Ro‘yxatdan o‘tish va xavfsizlik:\n'
+          '• Foydalanuvchi o‘ziga tegishli haqiqiy telefon raqami va aniq ma’lumotlarni kiritishi shart.\n'
+          '• Hisob paroli hamda shifrlangan yozishmalarni tiklash uchun o‘rnatilgan 6 raqamli PIN-kodni sir saqlash foydalanuvchi zimmasidadir.\n\n'
+          '2. Advokatlar mas’uliyati:\n'
+          '• Advokat sifatida ro‘yxatdan o‘tuvchi shaxslar O‘zbekiston Respublikasi qonunchiligiga muvofiq amaldagi litsenziyaga ega bo‘lishi shart.\n\n'
+          '3. Hujjat loyihalari:\n'
+          '• Avtomatik shakllantirilgan ariza va hujjat loyihalari foydalanuvchi kiritgan ma’lumotlarga asoslanadi; sudga topshirishdan oldin ularni tekshirish tavsiya etiladi.\n\n'
+          '4. Taqiqlangan harakatlar:\n'
+          '• Platformadan noqonuniy maqsadlarda yoki tizim xavfsizligini buzish uchun foydalanish taqiqlanadi.\n\n'
+          'Aloqa: huquqda@gmail.com (YAN LEGAL FIRM MChJ, Toshkent)';
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetCtx) {
+      return DraggableScrollableSheet(
+        initialChildSize: 0.78,
+        minChildSize: 0.5,
+        maxChildSize: 0.92,
+        expand: false,
+        builder: (_, scrollController) {
+          return Container(
+            decoration: const BoxDecoration(
+              color: YanColors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              children: <Widget>[
+                const SizedBox(height: 10),
+                Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: YanColors.border,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 14, 10),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            color: YanColors.primaryNavy,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                        icon: const Icon(
+                          CupertinoIcons.xmark_circle_fill,
+                          color: YanColors.subtleText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: YanColors.border),
+                Expanded(
+                  child: SingleChildScrollView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+                    child: Text(
+                      body,
+                      style: const TextStyle(
+                        color: YanColors.primaryNavy,
+                        fontSize: 13.8,
+                        height: 1.55,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
 }

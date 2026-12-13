@@ -11,15 +11,18 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../main.dart';
 import '../services/alimony_claim_document_service.dart';
 import '../services/contract_link_service.dart';
+import '../services/e2ee_service.dart';
+import '../services/push_notification_service.dart';
 import '../shared/profile_widgets.dart';
 import '../shared/user_profile.dart';
-import 'services/advokat_yollash_page.dart';
 import 'services/lawyer_draft_request_page.dart';
 
 export '../shared/user_profile.dart';
 
 class ProfilPage extends StatefulWidget {
-  const ProfilPage({super.key});
+  const ProfilPage({super.key, this.onOpenAdvokatxona});
+
+  final VoidCallback? onOpenAdvokatxona;
 
   @override
   State<ProfilPage> createState() => _ProfilPageState();
@@ -804,12 +807,7 @@ class _ProfilPageState extends State<ProfilPage> {
                                           label: 'Advokat yollash',
                                           icon: CupertinoIcons.briefcase_fill,
                                           onPressed: () {
-                                            Navigator.of(context).push(
-                                              MaterialPageRoute<void>(
-                                                builder: (_) =>
-                                                    const AdvokatYollashPage(),
-                                              ),
-                                            );
+                                            widget.onOpenAdvokatxona?.call();
                                           },
                                         ),
                                       ),
@@ -837,6 +835,13 @@ class _ProfilPageState extends State<ProfilPage> {
                                         onPressed: () async {
                                           await setCurrentUserPresenceOffline();
                                           try {
+                                            await PushNotificationService
+                                                .instance
+                                                .clearCurrentUserToken();
+                                          } catch (_) {}
+                                          E2eeService.instance
+                                              .clearSessionCache();
+                                          try {
                                             await Supabase.instance.client.auth
                                                 .signOut();
                                           } catch (_) {}
@@ -856,6 +861,100 @@ class _ProfilPageState extends State<ProfilPage> {
                                     ),
                                   ],
                                 ),
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: TextButton.icon(
+                                    onPressed: _startDeleteAccountFlow,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFFDC2626),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 11,
+                                        horizontal: 14,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(13),
+                                        side: BorderSide(
+                                          color: const Color(0xFFDC2626)
+                                              .withValues(alpha: 0.25),
+                                        ),
+                                      ),
+                                      backgroundColor: const Color(0xFFFEF2F2),
+                                    ),
+                                    icon: const Icon(
+                                      CupertinoIcons.trash,
+                                      size: 16,
+                                    ),
+                                    label: const Text(
+                                      'Hisobni o‘chirish',
+                                      style: TextStyle(
+                                        fontSize: 13.2,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: <Widget>[
+                                    TextButton(
+                                      onPressed: () =>
+                                          showYanLegalDocumentSheet(
+                                        context,
+                                        isPrivacyPolicy: true,
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        'Maxfiylik siyosati',
+                                        style: TextStyle(
+                                          fontSize: 12.2,
+                                          fontWeight: FontWeight.w600,
+                                          color: YanColors.primaryBlue,
+                                        ),
+                                      ),
+                                    ),
+                                    const Text(
+                                      '  •  ',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: YanColors.subtleText,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          showYanLegalDocumentSheet(
+                                        context,
+                                        isPrivacyPolicy: false,
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        'Foydalanish shartlari',
+                                        style: TextStyle(
+                                          fontSize: 12.2,
+                                          fontWeight: FontWeight.w600,
+                                          color: YanColors.primaryBlue,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
@@ -869,6 +968,90 @@ class _ProfilPageState extends State<ProfilPage> {
           },
         );
       },
+    );
+  }
+
+  /// Step 1 of 2: Show clear irreversible-deletion reminder before asking for password.
+  Future<void> _startDeleteAccountFlow() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Hisobni o‘chirish uchun avval tizimga kiring.'),
+        ),
+      );
+      return;
+    }
+
+    final shouldProceed = await showCupertinoDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        return CupertinoAlertDialog(
+          title: const Text('Hisobni o‘chirish'),
+          content: const Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Text(
+              'Diqqat! Hisobingizni o‘chirsangiz, quyidagi ma’lumotlar butunlay o‘chirib tashlanadi:\n\n'
+              '• Shaxsiy profil va telefon raqami bog‘lanishi\n'
+              '• Shifrlangan yozishmalar kaliti va 6 raqamli PIN-zaxira\n'
+              '• Bildirishnomalar va qurilma ulanishlari\n\n'
+              'Bu amalni ortga qaytarib bo‘lmaydi. Davom etishni xohlaysizmi?',
+              textAlign: TextAlign.left,
+            ),
+          ),
+          actions: <Widget>[
+            CupertinoDialogAction(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Bekor qilish'),
+            ),
+            CupertinoDialogAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Davom etish'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldProceed != true || !mounted) return;
+
+    // Step 2 of 2: Verify the user's current password & execute server-side deletion
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _DeleteAccountPasswordDialog(),
+    );
+
+    if (deleted != true || !mounted) return;
+
+    // Local cleanup after server confirmed permanent deletion
+    await setCurrentUserPresenceOffline();
+    try {
+      await PushNotificationService.instance.clearCurrentUserToken();
+    } catch (_) {}
+    await E2eeService.instance.deleteLocalPrivateKeyForUser(user.id);
+    try {
+      await Supabase.instance.client.auth.signOut();
+    } catch (_) {}
+
+    userProfile.value = const UserProfileData();
+    if (!mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const IntroScreen()),
+      (_) => false,
+    );
+    messenger.showSnackBar(
+      const SnackBar(
+        backgroundColor: YanColors.primaryNavy,
+        content: Text(
+          'Hisobingiz va shaxsiy ma’lumotlaringiz butunlay o‘chirildi.',
+        ),
+      ),
     );
   }
 }
@@ -2188,6 +2371,335 @@ class _ProfileInputField extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+
+class _DeleteAccountPasswordDialog extends StatefulWidget {
+  const _DeleteAccountPasswordDialog();
+
+  @override
+  State<_DeleteAccountPasswordDialog> createState() =>
+      _DeleteAccountPasswordDialogState();
+}
+
+class _DeleteAccountPasswordDialogState
+    extends State<_DeleteAccountPasswordDialog> {
+  final TextEditingController _passwordController = TextEditingController();
+  bool _obscurePassword = true;
+  bool _isDeleting = false;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  String _friendlyDeleteError({int? status, String? code}) {
+    if (code == 'invalid_password') {
+      return 'Kiritilgan parol noto‘g‘ri. Iltimos, parolni tekshirib qaytadan urinib ko‘ring.';
+    }
+    if (code == 'invalid_session' || code == 'missing_token' || status == 401) {
+      return 'Sessiya muddati tugagan. Iltimos, hisobdan chiqib qaytadan kiring va yana urinib ko‘ring.';
+    }
+    if (status == 429) {
+      return 'Juda ko‘p urinish amalga oshirildi. Bir necha daqiqadan so‘ng qaytadan urinib ko‘ring.';
+    }
+    return 'Hisobni o‘chirishda vaqtinchalik xatolik yuz berdi. Iltimos, birozdan so‘ng qaytadan urinib ko‘ring yoki YAN360 qo‘llab-quvvatlash xizmatiga murojaat qiling.';
+  }
+
+  Map<String, dynamic>? _tryDecodeJsonMap(dynamic raw) {
+    if (raw is Map<String, dynamic>) return raw;
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is String && raw.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  Future<void> _confirmAndDelete() async {
+    final password = _passwordController.text;
+    if (password.trim().length < 6) {
+      setState(() {
+        _errorText = 'Hisob parolini kiriting (kamida 6 ta belgi).';
+      });
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isDeleting = true;
+      _errorText = null;
+    });
+
+    final client = Supabase.instance.client;
+    final currentEmail = (client.auth.currentUser?.email ?? '').trim();
+    if (currentEmail.isEmpty) {
+      setState(() {
+        _isDeleting = false;
+        _errorText = 'Sessiya topilmadi. Qaytadan tizimga kiring.';
+      });
+      return;
+    }
+
+    // Step A: Verify password directly with Supabase Auth first and get a fresh JWT
+    String accessToken = client.auth.currentSession?.accessToken ?? '';
+    try {
+      final authRes = await client.auth.signInWithPassword(
+        email: currentEmail,
+        password: password,
+      );
+      accessToken = authRes.session?.accessToken ?? accessToken;
+    } on AuthException catch (e) {
+      debugPrint('Account deletion auth check failed: ${e.message}');
+      if (!mounted) return;
+      setState(() {
+        _isDeleting = false;
+        _errorText =
+            'Kiritilgan parol noto‘g‘ri. Iltimos, parolni tekshirib qaytadan urinib ko‘ring.';
+      });
+      return;
+    } catch (e) {
+      debugPrint('Account deletion auth network error: $e');
+      if (!mounted) return;
+      setState(() {
+        _isDeleting = false;
+        _errorText =
+            'Internet aloqasi uzilgan. Aloqani tekshirib, qaytadan urinib ko‘ring.';
+      });
+      return;
+    }
+
+    // Step B: Call account deletion Edge Function with the fresh Bearer JWT
+    try {
+      final response = await client.functions.invoke(
+        'delete-my-account',
+        headers: accessToken.isNotEmpty
+            ? <String, String>{'Authorization': 'Bearer $accessToken'}
+            : null,
+        body: <String, dynamic>{'password': password},
+      );
+
+      final data = _tryDecodeJsonMap(response.data);
+      if (response.status == 200 && data?['deleted'] == true) {
+        if (!mounted) return;
+        Navigator.of(context).pop(true);
+        return;
+      }
+
+      debugPrint(
+        'Account deletion unexpected response (${response.status}): ${response.data}',
+      );
+      if (!mounted) return;
+      setState(() {
+        _isDeleting = false;
+        _errorText = _friendlyDeleteError(
+          status: response.status,
+          code: data?['code']?.toString(),
+        );
+      });
+    } on FunctionException catch (e) {
+      debugPrint(
+        'Account deletion FunctionException (${e.status}): ${e.details}',
+      );
+      final detailsMap = _tryDecodeJsonMap(e.details);
+      if (!mounted) return;
+      setState(() {
+        _isDeleting = false;
+        _errorText = _friendlyDeleteError(
+          status: e.status,
+          code: detailsMap?['code']?.toString(),
+        );
+      });
+    } catch (e) {
+      debugPrint('Account deletion network error: $e');
+      if (!mounted) return;
+      setState(() {
+        _isDeleting = false;
+        _errorText =
+            'Internet aloqasi uzilgan. Aloqani tekshirib, qaytadan urinib ko‘ring.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: YanColors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    CupertinoIcons.lock_shield_fill,
+                    color: Color(0xFFDC2626),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Parolni tasdiqlang',
+                    style: TextStyle(
+                      color: YanColors.primaryNavy,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Hisobingizni butunlay o‘chirishni tasdiqlash uchun amaldagi parolingizni kiriting:',
+              style: TextStyle(
+                color: YanColors.mutedText,
+                fontSize: 13.2,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 14),
+            CupertinoTextField(
+              controller: _passwordController,
+              obscureText: _obscurePassword,
+              enabled: !_isDeleting,
+              autofocus: true,
+              placeholder: 'Hisob paroli',
+              placeholderStyle: const TextStyle(
+                color: YanColors.subtleText,
+                fontSize: 14,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+              style: const TextStyle(
+                color: YanColors.primaryNavy,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+              ),
+              decoration: BoxDecoration(
+                color: YanColors.lightBlue.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(
+                  color: _errorText != null
+                      ? const Color(0xFFDC2626)
+                      : YanColors.border,
+                ),
+              ),
+              suffix: GestureDetector(
+                onTap: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Icon(
+                    _obscurePassword
+                        ? CupertinoIcons.eye
+                        : CupertinoIcons.eye_slash,
+                    size: 19,
+                    color: YanColors.mutedText,
+                  ),
+                ),
+              ),
+              onSubmitted: (_) {
+                if (!_isDeleting) _confirmAndDelete();
+              },
+            ),
+            if (_errorText != null) ...<Widget>[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFFDC2626).withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  _errorText!,
+                  style: const TextStyle(
+                    color: Color(0xFFB91C1C),
+                    fontSize: 12.4,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _isDeleting
+                        ? null
+                        : () => Navigator.of(context).pop(false),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: YanColors.primaryNavy,
+                      side: const BorderSide(color: YanColors.border),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      'Bekor qilish',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _isDeleting ? null : _confirmAndDelete,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFDC2626),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: _isDeleting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text(
+                            'O‘chirish',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
