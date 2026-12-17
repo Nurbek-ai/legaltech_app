@@ -2740,22 +2740,19 @@ class _AccountPasswordSetupScreenState
     };
 
     try {
-      AuthResponse response;
-      try {
-        response = await Supabase.instance.client.auth.signUp(
-          email: dummyEmail,
-          password: password,
-          data: metadata,
+      final AuthResponse response = await Supabase.instance.client.auth.signUp(
+        email: dummyEmail,
+        password: password,
+        data: metadata,
+      );
+      if (response.user != null &&
+          (response.user!.identities?.isEmpty ?? false)) {
+        if (!mounted) return;
+        setState(() => _isSubmitting = false);
+        _showErrorDialog(
+          'Ushbu telefon raqami allaqachon ro‘yxatdan o‘tgan.\nIltimos, «Kirish» bo‘limi orqali tizimga kiring yoki parolni tiklang.',
         );
-      } on AuthException catch (e) {
-        if (e.message.toLowerCase().contains('already registered')) {
-          response = await Supabase.instance.client.auth.signInWithPassword(
-            email: dummyEmail,
-            password: password,
-          );
-        } else {
-          rethrow;
-        }
+        return;
       }
 
       final createdUser = response.user;
@@ -2819,7 +2816,16 @@ class _AccountPasswordSetupScreenState
     } on AuthException catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
-      _showErrorDialog('Kirishda xatolik:\n${e.message}');
+      final lower = e.message.toLowerCase();
+      if (lower.contains('already registered') ||
+          lower.contains('already exists') ||
+          lower.contains('user_already_exists')) {
+        _showErrorDialog(
+          'Ushbu telefon raqami allaqachon ro‘yxatdan o‘tgan.\nIltimos, «Kirish» bo‘limi orqali tizimga kiring yoki parolni tiklang.',
+        );
+      } else {
+        _showErrorDialog('Ro‘yxatdan o‘tishda xatolik:\n${e.message}');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
