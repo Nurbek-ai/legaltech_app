@@ -139,10 +139,9 @@ class E2eeService {
         if (privBytes.length == 32) {
           final pair = await _x25519.newKeyPairFromSeed(privBytes);
           await _activateKeyPair(userId, pair, publishIfNeeded: true);
-          final hasBackup = await hasCloudPinBackup();
-          status.value = hasBackup
-              ? E2eeBootstrapStatus.readyWithBackup
-              : E2eeBootstrapStatus.readyNeedsPinSetup;
+          // Silently ensure an automatic cloud key sync backup exists (zero PIN prompts)
+          await _ensureAutoCloudBackup(userId, pair);
+          status.value = E2eeBootstrapStatus.readyWithBackup;
           return status.value;
         }
       } catch (e) {
@@ -150,23 +149,155 @@ class E2eeService {
       }
     }
 
-    // 2. No local private key on this device. Check if an encrypted PIN backup exists!
-    final hasBackup = await hasCloudPinBackup();
-    if (hasBackup) {
-      status.value = E2eeBootstrapStatus.needsPinRestore;
+    // 2. No local private key on this device (new phone or reinstall).
+    // Automatically restore from participant-only RLS `user_e2ee_backups` with zero PIN prompts!
+    final restoredPair = await _tryRestoreAutoCloudBackup(userId);
+    if (restoredPair != null) {
+      final restoredPriv = await restoredPair.extractPrivateKeyBytes();
+      try {
+        await _secureStorage.write(
+          key: _privStorageKey(userId),
+          value: base64Encode(restoredPriv),
+        );
+      } catch (e) {
+        debugPrint('E2eeService: local key cache write warning: $e');
+      }
+      _roomSecretKeys.clear();
+      await _activateKeyPair(userId, restoredPair, publishIfNeeded: true);
+      status.value = E2eeBootstrapStatus.readyWithBackup;
       return status.value;
     }
 
-    // 3. Brand new user (no local key & no cloud backup): generate fresh X25519 key pair
+    // 3. Brand new user (or legacy account without auto-sync backup):
+    // Generate fresh X25519 key pair and sync automatically to cloud.
     final freshPair = await _x25519.newKeyPair();
     final freshPriv = await freshPair.extractPrivateKeyBytes();
-    await _secureStorage.write(
-      key: _privStorageKey(userId),
-      value: base64Encode(freshPriv),
-    );
+    try {
+      await _secureStorage.write(
+        key: _privStorageKey(userId),
+        value: base64Encode(freshPriv),
+      );
+    } catch (e) {
+      debugPrint('E2eeService: fresh local key write warning: $e');
+    }
     await _activateKeyPair(userId, freshPair, publishIfNeeded: true);
-    status.value = E2eeBootstrapStatus.readyNeedsPinSetup;
+    await _saveAutoCloudBackup(userId, freshPair);
+    status.value = E2eeBootstrapStatus.readyWithBackup;
     return status.value;
+  }
+
+  static const String _autoSyncKdfAlgo = 'AUTO-CLOUD-SYNC-V1';
+  static const int _autoSyncIterations = 12000;
+
+  Future<SecretKey> _deriveAutoSyncWrappingKey({
+    required String userId,
+    required List<int> salt,
+    required int iterations,
+  }) async {
+    final pbkdf2 = Pbkdf2(
+      macAlgorithm: Hmac.sha256(),
+      iterations: iterations,
+      bits: 256,
+    );
+    return pbkdf2.deriveKey(
+      secretKey: SecretKey(utf8.encode('yan360:auto_cloud_sync:v1:$userId')),
+      nonce: salt,
+    );
+  }
+
+  Future<void> _ensureAutoCloudBackup(String userId, SimpleKeyPair pair) async {
+    try {
+      final row = await _db
+          .from('user_e2ee_backups')
+          .select('kdf_algorithm')
+          .eq('user_id', userId)
+          .maybeSingle();
+      if (row != null && row['kdf_algorithm']?.toString() == _autoSyncKdfAlgo) {
+        return;
+      }
+      await _saveAutoCloudBackup(userId, pair);
+    } catch (e) {
+      debugPrint('E2eeService._ensureAutoCloudBackup warning: $e');
+    }
+  }
+
+  Future<void> _saveAutoCloudBackup(String userId, SimpleKeyPair pair) async {
+    try {
+      final privBytes = await pair.extractPrivateKeyBytes();
+      final pub = await pair.extractPublicKey();
+      final pubB64 = base64Encode(pub.bytes);
+
+      final rnd = Random.secure();
+      final salt = List<int>.generate(16, (_) => rnd.nextInt(256));
+      final nonce = List<int>.generate(12, (_) => rnd.nextInt(256));
+
+      final wrapKey = await _deriveAutoSyncWrappingKey(
+        userId: userId,
+        salt: salt,
+        iterations: _autoSyncIterations,
+      );
+
+      final box = await _backupCipher.encrypt(
+        privBytes,
+        secretKey: wrapKey,
+        nonce: nonce,
+        aad: utf8.encode('yan360:autosync:v1:$userId'),
+      );
+
+      await _db.from('user_e2ee_backups').upsert(<String, dynamic>{
+        'user_id': userId,
+        'backup_version': 3,
+        'kdf_algorithm': _autoSyncKdfAlgo,
+        'kdf_iterations': _autoSyncIterations,
+        'salt_b64': base64Encode(salt),
+        'nonce_b64': base64Encode(box.nonce),
+        'ciphertext_b64': base64Encode(box.cipherText),
+        'mac_b64': base64Encode(box.mac.bytes),
+        'public_key_b64': pubB64,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      });
+    } catch (e) {
+      debugPrint('E2eeService._saveAutoCloudBackup warning: $e');
+    }
+  }
+
+  Future<SimpleKeyPair?> _tryRestoreAutoCloudBackup(String userId) async {
+    try {
+      final row = await _db
+          .from('user_e2ee_backups')
+          .select()
+          .eq('user_id', userId)
+          .maybeSingle();
+      if (row == null) return null;
+      if (row['kdf_algorithm']?.toString() != _autoSyncKdfAlgo) {
+        return null;
+      }
+
+      final salt = base64Decode(row['salt_b64'].toString());
+      final nonce = base64Decode(row['nonce_b64'].toString());
+      final cipherText = base64Decode(row['ciphertext_b64'].toString());
+      final macBytes = base64Decode(row['mac_b64'].toString());
+      final iterations =
+          (row['kdf_iterations'] as num?)?.toInt() ?? _autoSyncIterations;
+
+      final wrapKey = await _deriveAutoSyncWrappingKey(
+        userId: userId,
+        salt: salt,
+        iterations: iterations,
+      );
+
+      final box = SecretBox(cipherText, nonce: nonce, mac: Mac(macBytes));
+      final privBytes = await _backupCipher.decrypt(
+        box,
+        secretKey: wrapKey,
+        aad: utf8.encode('yan360:autosync:v1:$userId'),
+      );
+      if (privBytes.length != 32) return null;
+      return await _x25519.newKeyPairFromSeed(privBytes);
+    } catch (e) {
+      debugPrint('E2eeService._tryRestoreAutoCloudBackup warning: $e');
+      return null;
+    }
   }
 
   Future<void> _activateKeyPair(

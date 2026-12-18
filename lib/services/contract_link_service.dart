@@ -366,15 +366,16 @@ class ContractLinkRepository {
 
   Future<String?> acceptInvitation(ContractInvitation inv) async {
     final myId = Supabase.instance.client.auth.currentUser?.id ?? '';
-    final myRole = userProfile.value.role == UserRole.advokat
+    final myRole = userProfile.value.roleType == UserRole.advokat
         ? 'advocate'
         : 'client';
     if (!inv.isPending) {
       return 'Bu shartnoma taklifi allaqachon ko‘rib chiqilgan.';
     }
-    if ((myId.isNotEmpty &&
-            YanRoleDataCatalog.isSameParticipant(inv.senderId, myId)) ||
-        (inv.senderRole.isNotEmpty && inv.senderRole == myRole)) {
+    final isOwnInvitation = myId.isNotEmpty
+        ? YanRoleDataCatalog.isSameParticipant(inv.senderId, myId)
+        : (inv.senderRole.isNotEmpty && inv.senderRole == myRole);
+    if (isOwnInvitation) {
       return 'O‘zingiz yuborgan taklifni tasdiqlay olmaysiz.';
     }
     final now = DateTime.now();
@@ -400,16 +401,17 @@ class ContractLinkRepository {
         onConflict: 'advocate_id,client_id',
       );
     } catch (e) {
-      debugPrint('acceptInvitation Supabase warning: $e');
+      debugPrint('acceptInvitation Supabase error: $e');
+      return 'Shartnomani tasdiqlashda server xatoligi yuz berdi. Qaytadan urinib ko‘ring.';
     }
 
-    invitations.value = invitations.value
-        .map(
-          (item) => item.id == inv.id
-              ? item.copyWith(status: 'accepted', respondedAt: now)
-              : item,
-        )
-        .toList();
+    final acceptedInv = inv.copyWith(status: 'accepted', respondedAt: now);
+    final hasExisting = invitations.value.any((item) => item.id == inv.id);
+    invitations.value = hasExisting
+        ? invitations.value
+              .map((item) => item.id == inv.id ? acceptedInv : item)
+              .toList()
+        : <ContractInvitation>[acceptedInv, ...invitations.value];
 
     final link = AdvocateClientLink(
       id: 'LNK-${now.millisecondsSinceEpoch}',
@@ -441,15 +443,16 @@ class ContractLinkRepository {
     required String reason,
   }) async {
     final myId = Supabase.instance.client.auth.currentUser?.id ?? '';
-    final myRole = userProfile.value.role == UserRole.advokat
+    final myRole = userProfile.value.roleType == UserRole.advokat
         ? 'advocate'
         : 'client';
     if (!inv.isPending) {
       return 'Bu shartnoma taklifi allaqachon ko‘rib chiqilgan.';
     }
-    if ((myId.isNotEmpty &&
-            YanRoleDataCatalog.isSameParticipant(inv.senderId, myId)) ||
-        (inv.senderRole.isNotEmpty && inv.senderRole == myRole)) {
+    final isOwnInvitation = myId.isNotEmpty
+        ? YanRoleDataCatalog.isSameParticipant(inv.senderId, myId)
+        : (inv.senderRole.isNotEmpty && inv.senderRole == myRole);
+    if (isOwnInvitation) {
       return 'O‘zingiz yuborgan taklifni rad eta olmaysiz.';
     }
     final now = DateTime.now();

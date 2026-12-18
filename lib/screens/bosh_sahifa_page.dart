@@ -718,53 +718,70 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
   @override
   Widget build(BuildContext context) {
     final visibleServices = _visibleServices;
+    final bottomSafePad = 118 + MediaQuery.paddingOf(context).bottom;
 
-    return CustomScrollView(
+    return GestureDetector(
       key: const ValueKey<String>('home'),
-      physics: const BouncingScrollPhysics(),
-      slivers: <Widget>[
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
-          sliver: SliverToBoxAdapter(child: _buildBrandHeader()),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
-          sliver: SliverToBoxAdapter(child: _buildMiniProfileCard()),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-          sliver: SliverToBoxAdapter(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Column(
+        children: <Widget>[
+          // Fixed top section (does NOT scroll)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
+            child: _buildBrandHeader(),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
+            child: _buildMiniProfileCard(),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
             child: _buildSectionHeading(visibleServices.length),
           ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-          sliver: SliverToBoxAdapter(child: _buildSearch()),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(18, 13, 18, 118),
-          sliver: visibleServices.isEmpty
-              ? SliverToBoxAdapter(child: _buildEmptyState())
-              : SliverGrid(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final service = visibleServices[index];
-                      return _CleanServiceCard(
-                        data: service,
-                        onTap: () => _openService(service),
-                      );
-                    },
-                    childCount: visibleServices.length,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+            child: _buildSearch(),
+          ),
+
+          // Only the services grid scrolls smoothly underneath
+          Expanded(
+            child: ClipRect(
+              child: CustomScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                physics: const BouncingScrollPhysics(),
+                slivers: <Widget>[
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(18, 8, 18, bottomSafePad),
+                    sliver: visibleServices.isEmpty
+                        ? SliverToBoxAdapter(child: _buildEmptyState())
+                        : SliverGrid(
+                            delegate: SliverChildBuilderDelegate(
+                              (context, index) {
+                                final service = visibleServices[index];
+                                return _CleanServiceCard(
+                                  data: service,
+                                  onTap: () => _openService(service),
+                                );
+                              },
+                              childCount: visibleServices.length,
+                            ),
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  crossAxisSpacing: 12,
+                                  mainAxisSpacing: 12,
+                                  mainAxisExtent: 174,
+                                ),
+                          ),
                   ),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    mainAxisExtent: 174,
-                  ),
-                ),
-        ),
-      ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

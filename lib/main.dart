@@ -3450,6 +3450,8 @@ class _MainDashboardState extends State<MainDashboard>
         fetchRegisteredLawyersFromSupabase;
     fetchRegisteredLawyersFromSupabase();
     _YanE2eeCryptoEngine.updateMyProfileE2eeEnvelope(isOnline: true);
+    E2eeService.instance.ensureInitialized();
+    YanUnreadChatTracker.instance.startListening();
     _presenceHeartbeatTimer = Timer.periodic(
       const Duration(seconds: 45),
       (_) => _YanE2eeCryptoEngine.updateMyProfileE2eeEnvelope(isOnline: true),
@@ -3460,6 +3462,7 @@ class _MainDashboardState extends State<MainDashboard>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _YanE2eeCryptoEngine.updateMyProfileE2eeEnvelope(isOnline: true);
+      YanUnreadChatTracker.instance.refresh();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached ||
         state == AppLifecycleState.inactive) {
@@ -3470,46 +3473,83 @@ class _MainDashboardState extends State<MainDashboard>
   @override
   void dispose() {
     _presenceHeartbeatTimer?.cancel();
+    YanUnreadChatTracker.instance.stopListening();
     WidgetsBinding.instance.removeObserver(this);
     _YanE2eeCryptoEngine.updateMyProfileE2eeEnvelope(isOnline: false);
     super.dispose();
   }
 
-  List<DashboardNavData> _navItemsForRole(UserRole role) {
+  List<_EnterpriseNavItem> _enterpriseNavItemsForRole(UserRole role) {
     switch (role) {
       case UserRole.oddiy:
-        return const <DashboardNavData>[
-          DashboardNavData(CupertinoIcons.house_fill, 'Bosh sahifa'),
-          DashboardNavData(CupertinoIcons.doc_text_fill, 'Arizalarim'),
-          DashboardNavData(CupertinoIcons.building_2_fill, 'Advokatxona'),
-          DashboardNavData(CupertinoIcons.person_crop_circle, 'Profil'),
-        ];
       case UserRole.mijoz:
-        return const <DashboardNavData>[
-          DashboardNavData(CupertinoIcons.house_fill, 'Bosh sahifa'),
-          DashboardNavData(CupertinoIcons.doc_text_fill, 'Arizalarim'),
-          DashboardNavData(CupertinoIcons.building_2_fill, 'Advokatxona'),
-          DashboardNavData(CupertinoIcons.person_crop_circle, 'Profil'),
+        return const <_EnterpriseNavItem>[
+          _EnterpriseNavItem(
+            CupertinoIcons.house,
+            CupertinoIcons.house_fill,
+            'Bosh sahifa',
+          ),
+          _EnterpriseNavItem(
+            CupertinoIcons.doc_text,
+            CupertinoIcons.doc_text_fill,
+            'Arizalarim',
+          ),
+          _EnterpriseNavItem(
+            CupertinoIcons.building_2_fill,
+            CupertinoIcons.building_2_fill,
+            'Advokatxona',
+          ),
+          _EnterpriseNavItem(
+            CupertinoIcons.person_crop_circle,
+            CupertinoIcons.person_crop_circle_fill,
+            'Profil',
+          ),
         ];
       case UserRole.advokat:
-        return const <DashboardNavData>[
-          DashboardNavData(CupertinoIcons.house_fill, 'Bosh sahifa'),
-          DashboardNavData(
-            CupertinoIcons.doc_checkmark_fill,
-            'Shartnomalarim',
+        return const <_EnterpriseNavItem>[
+          _EnterpriseNavItem(
+            CupertinoIcons.house,
+            CupertinoIcons.house_fill,
+            'Bosh sahifa',
           ),
-          DashboardNavData(CupertinoIcons.person_2_fill, 'Mijozlar'),
-          DashboardNavData(CupertinoIcons.person_crop_circle, 'Profil'),
+          _EnterpriseNavItem(
+            CupertinoIcons.doc_text,
+            CupertinoIcons.doc_checkmark_fill,
+            'Shartnomalar',
+          ),
+          _EnterpriseNavItem(
+            CupertinoIcons.person_2,
+            CupertinoIcons.person_2_fill,
+            'Mijozlar',
+          ),
+          _EnterpriseNavItem(
+            CupertinoIcons.person_crop_circle,
+            CupertinoIcons.person_crop_circle_fill,
+            'Profil',
+          ),
         ];
       case UserRole.yordamchi:
-        return const <DashboardNavData>[
-          DashboardNavData(CupertinoIcons.house_fill, 'Bosh sahifa'),
-          DashboardNavData(
+        return const <_EnterpriseNavItem>[
+          _EnterpriseNavItem(
+            CupertinoIcons.house,
+            CupertinoIcons.house_fill,
+            'Bosh sahifa',
+          ),
+          _EnterpriseNavItem(
+            CupertinoIcons.checkmark_rectangle,
             CupertinoIcons.checkmark_rectangle_fill,
             'Vazifalar',
           ),
-          DashboardNavData(CupertinoIcons.person_2_fill, 'Mijozlar'),
-          DashboardNavData(CupertinoIcons.person_crop_circle, 'Profil'),
+          _EnterpriseNavItem(
+            CupertinoIcons.person_2,
+            CupertinoIcons.person_2_fill,
+            'Mijozlar',
+          ),
+          _EnterpriseNavItem(
+            CupertinoIcons.person_crop_circle,
+            CupertinoIcons.person_crop_circle_fill,
+            'Profil',
+          ),
         ];
     }
   }
@@ -3763,44 +3803,147 @@ class _MainDashboardState extends State<MainDashboard>
     return ValueListenableBuilder<UserProfileData>(
       valueListenable: userProfile,
       builder: (context, profile, _) {
-        final navItems = _navItemsForRole(profile.roleType);
+        final navItems = _enterpriseNavItemsForRole(profile.roleType);
         final safeTab = _selectedTab.clamp(0, navItems.length - 1);
+        final hasEdgeToEdgeHeader =
+            ((profile.roleType == UserRole.oddiy ||
+                    profile.roleType == UserRole.mijoz) &&
+                safeTab == 2) ||
+            (profile.roleType == UserRole.advokat &&
+                (safeTab == 1 || safeTab == 2)) ||
+            (profile.roleType == UserRole.yordamchi && safeTab == 2);
 
         return Scaffold(
-          backgroundColor: YanColors.background,
+          backgroundColor: _AdvokatPalette.mainBackground,
           body: Stack(
             children: <Widget>[
               const DashboardBackground(),
               SafeArea(
+                top: !hasEdgeToEdgeHeader,
                 bottom: false,
-                child: Column(
-                  children: <Widget>[
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeIn,
-                        child: _buildActiveScreen(profile),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: 12 + MediaQuery.of(context).padding.bottom,
-                child: DashboardBottomNavigation(
-                  selectedIndex: safeTab,
-                  items: navItems,
-                  accentColor: YanColors.primaryBlue,
-                  onSelected: (index) => setState(() => _selectedTab = index),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeIn,
+                  child: _buildActiveScreen(profile),
                 ),
               ),
             ],
           ),
+          bottomNavigationBar: _EnterpriseBottomNavBar(
+            selectedIndex: safeTab,
+            items: navItems,
+            onSelected: (index) {
+              setState(() => _selectedTab = index);
+              if (index == 1 || index == 2) {
+                YanUnreadChatTracker.instance.refresh();
+              }
+            },
+          ),
         );
       },
+    );
+  }
+}
+
+class _EnterpriseNavItem {
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+
+  const _EnterpriseNavItem(this.icon, this.activeIcon, this.label);
+}
+
+class _EnterpriseBottomNavBar extends StatelessWidget {
+  final int selectedIndex;
+  final List<_EnterpriseNavItem> items;
+  final ValueChanged<int> onSelected;
+
+  const _EnterpriseBottomNavBar({
+    required this.selectedIndex,
+    required this.items,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: _AdvokatPalette.cardBackground,
+        border: Border(
+          top: BorderSide(color: _AdvokatPalette.divider, width: 1),
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x0D142033),
+            blurRadius: 12,
+            offset: Offset(0, -2),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          child: Row(
+            children: List<Widget>.generate(items.length, (i) {
+              final item = items[i];
+              final isSelected = i == selectedIndex;
+              return Expanded(
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => onSelected(i),
+                    borderRadius: BorderRadius.circular(14),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 7,
+                        horizontal: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? _AdvokatPalette.primaryBlue
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            isSelected ? item.activeIcon : item.icon,
+                            size: 20,
+                            color: isSelected
+                                ? Colors.white
+                                : _AdvokatPalette.secondaryText,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: isSelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: isSelected
+                                  ? Colors.white
+                                  : _AdvokatPalette.secondaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -3914,7 +4057,338 @@ class _RoleQuickStatusBar extends StatelessWidget {
 // Fetched Live from Supabase `public.profiles` (`where role = 'advocate'`)
 // ═══════════════════════════════════════════════════════════════════════════
 
-enum _LawyerSortMode { recommended, highestRated, mostReviewed }
+// ═══════════════════════════════════════════════════════════════════════════
+// Live Unread Chat Message Tracker (Per-Sender & Total Unread Counts)
+// Backed by participant-only RLS `public.chat_messages` + Supabase Realtime
+// ═══════════════════════════════════════════════════════════════════════════
+
+class YanUnreadChatTracker {
+  YanUnreadChatTracker._();
+  static final YanUnreadChatTracker instance = YanUnreadChatTracker._();
+
+  final ValueNotifier<Map<String, int>> unreadBySender =
+      ValueNotifier<Map<String, int>>(const <String, int>{});
+  final ValueNotifier<Map<String, String>> senderNames =
+      ValueNotifier<Map<String, String>>(const <String, String>{});
+
+  RealtimeChannel? _channel;
+  String? _subscribedUserId;
+  String? _activeOpenPeerNormId;
+  Timer? _pollTimer;
+  Timer? _debounceTimer;
+  bool _isRefreshing = false;
+
+  String _normId(String raw) =>
+      _YanE2eeCryptoEngine.normalizeParticipantId(raw);
+
+  int countForSender(String senderId) {
+    final key = _normId(senderId);
+    if (key.isEmpty) return 0;
+    return unreadBySender.value[key] ?? 0;
+  }
+
+  int get totalUnread =>
+      unreadBySender.value.values.fold<int>(0, (sum, c) => sum + c);
+
+  static String formatCount(int count) {
+    if (count <= 0) return '';
+    return count > 99 ? '99+' : '$count';
+  }
+
+  void setActiveChatPeer(String? peerId) {
+    _activeOpenPeerNormId =
+        (peerId == null || peerId.trim().isEmpty) ? null : _normId(peerId);
+  }
+
+  void startListening() {
+    final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
+    if (uid.isEmpty) return;
+
+    if (_subscribedUserId != uid || _channel == null) {
+      _removeChannel();
+      _subscribedUserId = uid;
+      try {
+        final ch = Supabase.instance.client
+            .channel('yan_unread_inbox_$uid')
+            .onPostgresChanges(
+              event: PostgresChangeEvent.insert,
+              schema: 'public',
+              table: 'chat_messages',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'receiver_id',
+                value: uid,
+              ),
+              callback: (payload) {
+                _handleRealtimeInsert(payload.newRecord);
+              },
+            )
+            .onPostgresChanges(
+              event: PostgresChangeEvent.update,
+              schema: 'public',
+              table: 'chat_messages',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'receiver_id',
+                value: uid,
+              ),
+              callback: (_) {
+                _scheduleRefresh();
+              },
+            )
+            .subscribe();
+        _channel = ch;
+      } catch (e) {
+        debugPrint('Unread chat realtime subscribe warning: $e');
+      }
+    }
+
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => refresh(),
+    );
+
+    refresh();
+  }
+
+  void stopListening() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    _removeChannel();
+    _subscribedUserId = null;
+    _activeOpenPeerNormId = null;
+  }
+
+  void clearAll() {
+    stopListening();
+    unreadBySender.value = const <String, int>{};
+    senderNames.value = const <String, String>{};
+  }
+
+  void _removeChannel() {
+    final ch = _channel;
+    _channel = null;
+    if (ch != null) {
+      try {
+        Supabase.instance.client.removeChannel(ch);
+      } catch (_) {}
+    }
+  }
+
+  void _handleRealtimeInsert(Map<String, dynamic> record) {
+    final isSeen = record['is_seen'] == true;
+    if (isSeen) return;
+    final senderRaw = (record['sender_id']?.toString() ?? '').trim();
+    if (senderRaw.isEmpty) return;
+    final normSender = _normId(senderRaw);
+    if (normSender.isEmpty) return;
+
+    // Ignore incoming messages for the chat room currently open in foreground
+    if (_activeOpenPeerNormId != null && _activeOpenPeerNormId == normSender) {
+      return;
+    }
+
+    final nextCounts = Map<String, int>.from(unreadBySender.value);
+    nextCounts[normSender] = (nextCounts[normSender] ?? 0) + 1;
+    unreadBySender.value = Map<String, int>.unmodifiable(nextCounts);
+
+    final senderName = (record['sender_name']?.toString() ?? '').trim();
+    if (senderName.isNotEmpty) {
+      final nextNames = Map<String, String>.from(senderNames.value);
+      nextNames[normSender] = senderName;
+      senderNames.value = Map<String, String>.unmodifiable(nextNames);
+    }
+
+    _scheduleRefresh();
+  }
+
+  void _scheduleRefresh() {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 650), () {
+      refresh();
+    });
+  }
+
+  Future<void> refresh() async {
+    if (_isRefreshing) return;
+    final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
+    if (uid.isEmpty) {
+      if (unreadBySender.value.isNotEmpty) {
+        unreadBySender.value = const <String, int>{};
+      }
+      return;
+    }
+
+    _isRefreshing = true;
+    try {
+      final rows = await Supabase.instance.client
+          .from('chat_messages')
+          .select('sender_id, sender_name')
+          .eq('receiver_id', uid)
+          .eq('is_seen', false)
+          .limit(500);
+
+      final counts = <String, int>{};
+      final names = Map<String, String>.from(senderNames.value);
+
+      for (final raw in rows) {
+        if (raw is! Map) continue;
+        final senderRaw = (raw['sender_id']?.toString() ?? '').trim();
+        if (senderRaw.isEmpty) continue;
+        final normSender = _normId(senderRaw);
+        if (normSender.isEmpty) continue;
+        if (_activeOpenPeerNormId != null &&
+            _activeOpenPeerNormId == normSender) {
+          continue;
+        }
+        counts[normSender] = (counts[normSender] ?? 0) + 1;
+        final sName = (raw['sender_name']?.toString() ?? '').trim();
+        if (sName.isNotEmpty) {
+          names[normSender] = sName;
+        }
+      }
+
+      unreadBySender.value = Map<String, int>.unmodifiable(counts);
+      senderNames.value = Map<String, String>.unmodifiable(names);
+    } catch (_) {
+      // Keep last known counts on transient network errors
+    } finally {
+      _isRefreshing = false;
+    }
+  }
+
+  Future<void> markSenderAsRead(String senderId) async {
+    final normSender = _normId(senderId);
+    if (normSender.isEmpty) return;
+
+    if (unreadBySender.value.containsKey(normSender)) {
+      final nextCounts = Map<String, int>.from(unreadBySender.value);
+      nextCounts.remove(normSender);
+      final frozen = Map<String, int>.unmodifiable(nextCounts);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unreadBySender.value = frozen;
+      });
+    }
+
+    final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
+    final cleanSender = senderId.trim();
+    if (uid.isEmpty || cleanSender.isEmpty) return;
+
+    final uuidRe = RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    );
+    if (!uuidRe.hasMatch(uid) || !uuidRe.hasMatch(cleanSender)) return;
+
+    try {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      await Supabase.instance.client
+          .from('chat_messages')
+          .update(<String, dynamic>{'is_seen': true, 'seen_at': nowIso})
+          .eq('receiver_id', uid)
+          .eq('sender_id', cleanSender)
+          .eq('is_seen', false);
+    } catch (_) {}
+  }
+}
+
+class UnreadCountBadge extends StatelessWidget {
+  const UnreadCountBadge({
+    super.key,
+    required this.count,
+    this.compact = false,
+    this.borderColor = Colors.white,
+    this.backgroundColor = const Color(0xFFEF4444),
+  });
+
+  final int count;
+  final bool compact;
+  final Color borderColor;
+  final Color backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = YanUnreadChatTracker.formatCount(count);
+    final minSize = compact ? 18.0 : 21.0;
+    final horizontalPad = count > 9 ? (compact ? 5.0 : 6.0) : (compact ? 4.0 : 5.0);
+    final fontSize = compact ? 10.2 : 11.2;
+
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      transitionBuilder: (child, animation) => ScaleTransition(
+        scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
+        child: child,
+      ),
+      child: count <= 0
+          ? const SizedBox.shrink(key: ValueKey<String>('empty'))
+          : Container(
+              key: ValueKey<String>('badge-$label'),
+              constraints: BoxConstraints(
+                minWidth: minSize,
+                minHeight: minSize,
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPad,
+                vertical: 2.5,
+              ),
+              decoration: BoxDecoration(
+                color: backgroundColor,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: borderColor,
+                  width: compact ? 1.5 : 1.8,
+                ),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: backgroundColor.withValues(alpha: 0.34),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w800,
+                  height: 1.05,
+                  letterSpacing: -0.2,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+enum _LawyerSortMode { recommended, highestRated, experienced, all }
+
+class _AdvokatPalette {
+  const _AdvokatPalette._();
+  static const Color primaryNavy = Color(0xFF142E50);
+  static const Color primaryBlue = YanColors.primaryBlue;
+  static const Color successGreen = Color(0xFF16A36A);
+  static const Color warningAmber = Color(0xFFE99A25);
+  static const Color errorRed = Color(0xFFDC5353);
+  static const Color mainBackground = Color(0xFFF4F7FB);
+  static const Color cardBackground = Color(0xFFFFFFFF);
+  static const Color primaryText = Color(0xFF142033);
+  static const Color secondaryText = Color(0xFF64748B);
+  static const Color divider = Color(0xFFE2E8F0);
+  static const Color softBlue = Color(0xFFEFF6FF);
+  static const Color softGreen = Color(0xFFECFDF5);
+  static const Color softAmber = Color(0xFFFFFBEB);
+  static const Color softRed = Color(0xFFFEF2F2);
+  static const Color inactivePill = Color(0xFFEEF2F7);
+}
 
 class _AdvokatxonaDirectoryPage extends StatefulWidget {
   const _AdvokatxonaDirectoryPage({
@@ -3932,11 +4406,17 @@ class _AdvokatxonaDirectoryPage extends StatefulWidget {
 }
 
 class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   String _selectedRegion = 'Barchasi';
   final Set<String> _selectedSpecializations = <String>{};
   int _minExperienceYears = 0;
+  double _minRating = 0.0;
+  bool _onlyOnline = false;
+  int _maxPriceUzs = 0; // 0 = Barchasi
   _LawyerSortMode _sortMode = _LawyerSortMode.recommended;
   bool _isLoadingAdvocates = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -3944,12 +4424,32 @@ class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
     _fetchRealAdvocatesFromSupabase();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   /// Queries Supabase `public.profiles` for ONLY officially registered advocates
   /// (`role = 'advocate'`). Zero fake accounts!
   Future<void> _fetchRealAdvocatesFromSupabase() async {
-    if (mounted) setState(() => _isLoadingAdvocates = true);
+    if (mounted) {
+      setState(() {
+        _isLoadingAdvocates = true;
+        _loadError = null;
+      });
+    }
     try {
-      await fetchRegisteredLawyersFromSupabase();
+      await Future.wait<void>(<Future<void>>[
+        fetchRegisteredLawyersFromSupabase(),
+        YanUnreadChatTracker.instance.refresh(),
+      ]);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loadError = 'Advokatlar ro‘yxatini yuklab bo‘lmadi. Qaytadan urinib ko‘ring.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _isLoadingAdvocates = false);
     }
@@ -3958,9 +4458,31 @@ class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
   int get _activeFilterCount {
     var count = 0;
     if (_selectedRegion != 'Barchasi') count++;
-    if (_selectedSpecializations.isNotEmpty) count += _selectedSpecializations.length;
+    if (_selectedSpecializations.isNotEmpty) {
+      count += _selectedSpecializations.length;
+    }
     if (_minExperienceYears > 0) count++;
+    if (_minRating > 0) count++;
+    if (_onlyOnline) count++;
+    if (_maxPriceUzs > 0) count++;
     return count;
+  }
+
+  bool get _hasAnyFilterOrSearch =>
+      _activeFilterCount > 0 || _searchQuery.trim().isNotEmpty;
+
+  void _resetAllFilters() {
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _selectedRegion = 'Barchasi';
+      _selectedSpecializations.clear();
+      _minExperienceYears = 0;
+      _minRating = 0.0;
+      _onlyOnline = false;
+      _maxPriceUzs = 0;
+      _sortMode = _LawyerSortMode.all;
+    });
   }
 
   String _normFilterText(String raw) {
@@ -3980,36 +4502,31 @@ class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
         normalizedSpec.split(',').any((part) => part.trim() == 'barcha');
   }
 
-  int _specializationMatchScore(LawyerDirectoryProfile lawyer) {
-    if (_selectedSpecializations.isEmpty) return 0;
-    final advSpec = _normFilterText(lawyer.specialization);
-    if (_isAllFieldsAdvocate(advSpec)) {
-      return _selectedSpecializations.length;
-    }
-    var matches = 0;
-    for (final selected in _selectedSpecializations) {
-      final normSel = _normFilterText(selected);
-      if (normSel.isNotEmpty && advSpec.contains(normSel)) {
-        matches++;
-      }
-    }
-    return matches;
-  }
-
   List<LawyerDirectoryProfile> get _sortedLawyers {
     final normRegion = _normFilterText(_selectedRegion);
+    final normQuery = _normFilterText(_searchQuery);
 
     final list = YanRoleDataCatalog.registeredLawyers.value.where((lawyer) {
       final advRegion = _normFilterText(lawyer.region);
       final advSpec = _normFilterText(lawyer.specialization);
+      final advName = _normFilterText(lawyer.fullName);
+      final advBio = _normFilterText(lawyer.bio);
+      final advLicense = _normFilterText(lawyer.licenseNumber);
+      final advTitle = _normFilterText(lawyer.title);
 
-      final regionOk =
-          _selectedRegion == 'Barchasi' ||
+      final searchOk = normQuery.isEmpty ||
+          advName.contains(normQuery) ||
+          advSpec.contains(normQuery) ||
+          advRegion.contains(normQuery) ||
+          advBio.contains(normQuery) ||
+          advLicense.contains(normQuery) ||
+          advTitle.contains(normQuery);
+
+      final regionOk = _selectedRegion == 'Barchasi' ||
           advRegion == normRegion ||
           advRegion.contains(normRegion);
 
-      final specOk =
-          _selectedSpecializations.isEmpty ||
+      final specOk = _selectedSpecializations.isEmpty ||
           _isAllFieldsAdvocate(advSpec) ||
           _selectedSpecializations.any((selected) {
             final normSel = _normFilterText(selected);
@@ -4017,18 +4534,390 @@ class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
           });
 
       final expOk = lawyer.experienceYears >= _minExperienceYears;
-      return regionOk && specOk && expOk;
+      final ratingOk = _minRating <= 0 || lawyer.rating >= _minRating;
+      final onlineOk = !_onlyOnline || lawyer.isOnline;
+      final priceOk = _maxPriceUzs <= 0 ||
+          lawyer.consultationPriceUzs <= _maxPriceUzs;
+
+      return searchOk &&
+          regionOk &&
+          specOk &&
+          expOk &&
+          ratingOk &&
+          onlineOk &&
+          priceOk;
     }).toList();
 
     switch (_sortMode) {
       case _LawyerSortMode.recommended:
         list.sort((a, b) => b.rankingScore.compareTo(a.rankingScore));
       case _LawyerSortMode.highestRated:
-        list.sort((a, b) => b.rating.compareTo(a.rating));
-      case _LawyerSortMode.mostReviewed:
-        list.sort((a, b) => b.feedbackCount.compareTo(a.feedbackCount));
+        list.sort((a, b) {
+          final cmp = b.rating.compareTo(a.rating);
+          return cmp != 0 ? cmp : b.feedbackCount.compareTo(a.feedbackCount);
+        });
+      case _LawyerSortMode.experienced:
+        list.sort((a, b) {
+          final cmp = b.experienceYears.compareTo(a.experienceYears);
+          return cmp != 0 ? cmp : b.rating.compareTo(a.rating);
+        });
+      case _LawyerSortMode.all:
+        list.sort((a, b) => a.fullName.compareTo(b.fullName));
     }
     return list;
+  }
+
+  String get _sectionHeading {
+    if (_searchQuery.trim().isNotEmpty) return 'Qidiruv natijalari';
+    switch (_sortMode) {
+      case _LawyerSortMode.recommended:
+        return 'Tavsiya etilgan advokatlar';
+      case _LawyerSortMode.highestRated:
+        return 'Yuqori reytingli advokatlar';
+      case _LawyerSortMode.experienced:
+        return 'Tajribali advokatlar';
+      case _LawyerSortMode.all:
+        return 'Barcha advokatlar';
+    }
+  }
+
+  void _openNotificationsSheet(
+    List<AdvocateClientLink> activeLinks,
+    List<ConsultationBooking> activeBookings,
+    Map<String, int> unreadMap,
+  ) {
+    final unreadEntries = unreadMap.entries
+        .where((e) => e.value > 0)
+        .toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0x660B1F3A),
+      builder: (sheetCtx) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: _AdvokatPalette.cardBackground,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: _AdvokatPalette.divider,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: <Widget>[
+                      const Expanded(
+                        child: Text(
+                          'Bildirishnomalar va holat',
+                          style: TextStyle(
+                            color: _AdvokatPalette.primaryNavy,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          _fetchRealAdvocatesFromSupabase();
+                        },
+                        icon: const Icon(
+                          Icons.refresh_rounded,
+                          size: 16,
+                          color: _AdvokatPalette.primaryBlue,
+                        ),
+                        label: const Text(
+                          'Yangilash',
+                          style: TextStyle(
+                            color: _AdvokatPalette.primaryBlue,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (unreadEntries.isEmpty &&
+                      activeLinks.isEmpty &&
+                      activeBookings.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: _AdvokatPalette.mainBackground,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: _AdvokatPalette.divider),
+                      ),
+                      child: const Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.notifications_none_rounded,
+                            color: _AdvokatPalette.secondaryText,
+                            size: 20,
+                          ),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Hozircha faol shartnoma yoki band qilingan konsultatsiya bildirishnomalari yo‘q.',
+                              style: TextStyle(
+                                color: _AdvokatPalette.secondaryText,
+                                fontSize: 13,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else ...<Widget>[
+                    ...unreadEntries.map((entry) {
+                      final senderNormId = entry.key;
+                      final count = entry.value;
+                      final matchedLawyer = YanRoleDataCatalog
+                          .registeredLawyers
+                          .value
+                          .where(
+                            (a) => YanRoleDataCatalog.isSameParticipant(
+                              a.id,
+                              senderNormId,
+                            ),
+                          )
+                          .firstOrNull;
+                      final matchedLink = activeLinks
+                          .where(
+                            (l) => YanRoleDataCatalog.isSameParticipant(
+                              l.advocateId,
+                              senderNormId,
+                            ),
+                          )
+                          .firstOrNull;
+                      final fallbackName =
+                          YanUnreadChatTracker.instance.senderNames.value[senderNormId] ??
+                              matchedLink?.advocateName ??
+                              'Advokat';
+                      final displayName = matchedLawyer?.fullName ??
+                          (fallbackName.trim().isEmpty
+                              ? 'Advokat'
+                              : fallbackName.trim());
+                      final peerToOpen = matchedLawyer ??
+                          LawyerDirectoryProfile(
+                            id: matchedLink?.advocateId ?? senderNormId,
+                            fullName: displayName,
+                            title: 'Rasmiy Advokat',
+                            region: 'Toshkent shahri',
+                            specialization: 'Yuridik yordam',
+                            experienceYears: 5,
+                            rating: 5.0,
+                            feedbackCount: 1,
+                            wonCasesCount: 0,
+                            consultationPriceUzs: 99000,
+                            contractMonthlyNote: 'YAN360 Advokati',
+                            licenseNumber: 'Tasdiqlangan',
+                            phone: '+998',
+                            assistantName: '-',
+                            assistantRole: '',
+                            assistantPhone: '',
+                            bio: 'YAN360 rasmiy advokati.',
+                            feedbacks: const <LawyerFeedbackItem>[],
+                          );
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Material(
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(14),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              Navigator.pop(sheetCtx);
+                              _openLawyerChatPage(peerToOpen);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: _AdvokatPalette.primaryBlue
+                                      .withValues(alpha: 0.28),
+                                ),
+                              ),
+                              child: Row(
+                                children: <Widget>[
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: _AdvokatPalette.primaryBlue
+                                          .withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                      Icons.chat_bubble_rounded,
+                                      color: _AdvokatPalette.primaryBlue,
+                                      size: 18,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: <Widget>[
+                                        Text(
+                                          displayName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: _AdvokatPalette.primaryNavy,
+                                            fontSize: 13.8,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '$count ta o‘qilmagan yangi xabar',
+                                          style: const TextStyle(
+                                            color: _AdvokatPalette.primaryBlue,
+                                            fontSize: 12.2,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  UnreadCountBadge(
+                                    count: count,
+                                    compact: true,
+                                    borderColor: const Color(0xFFEFF6FF),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: _AdvokatPalette.primaryBlue,
+                                    size: 20,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                    ...activeLinks.map(
+                      (link) => Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: _AdvokatPalette.successGreen.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            const Icon(
+                              Icons.verified_user_rounded,
+                              color: _AdvokatPalette.successGreen,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    'Faol shartnoma: ${link.advocateName.isEmpty ? "Shaxsiy Advokat" : link.advocateName}',
+                                    style: const TextStyle(
+                                      color: _AdvokatPalette.primaryText,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  const Text(
+                                    'Rasmiy shartnoma faol — chat va ish jildi ochiq.',
+                                    style: TextStyle(
+                                      color: _AdvokatPalette.secondaryText,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    ...activeBookings.map(
+                      (b) => Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: _AdvokatPalette.mainBackground,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: _AdvokatPalette.divider),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            const Icon(
+                              Icons.event_available_rounded,
+                              color: _AdvokatPalette.primaryBlue,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    'Konsultatsiya: ${b.advocateName}',
+                                    style: const TextStyle(
+                                      color: _AdvokatPalette.primaryText,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    b.advocateSpecialization.isEmpty
+                                        ? 'Yuridik maslahat'
+                                        : b.advocateSpecialization,
+                                    style: const TextStyle(
+                                      color: _AdvokatPalette.secondaryText,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _openCollapsedFilterSheet() {
@@ -4057,6 +4946,12 @@ class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
             final expBadge = _minExperienceYears == 0
                 ? 'Barchasi'
                 : '$_minExperienceYears+ yil';
+            final ratingBadge = _minRating <= 0
+                ? 'Barchasi'
+                : '${_minRating.toStringAsFixed(1)}+';
+            final priceBadge = _maxPriceUzs <= 0
+                ? 'Barchasi'
+                : '${(_maxPriceUzs / 1000).round()} minggacha';
             final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
 
             return Padding(
@@ -4071,48 +4966,335 @@ class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
                     top: Radius.circular(28),
                   ),
                 ),
-                    child: SafeArea(
-                      top: false,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          // Top Drag Handle + Header
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-                            child: Column(
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                        child: Column(
+                          children: <Widget>[
+                            Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: _AdvokatPalette.divider,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: <Widget>[
                                 Container(
-                                  width: 40,
-                                  height: 4,
+                                  width: 42,
+                                  height: 42,
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFD2DFEE),
-                                    borderRadius: BorderRadius.circular(999),
+                                    color: _AdvokatPalette.primaryBlue,
+                                    borderRadius: BorderRadius.circular(13),
+                                  ),
+                                  child: const Icon(
+                                    CupertinoIcons.slider_horizontal_3,
+                                    color: Colors.white,
+                                    size: 20,
                                   ),
                                 ),
-                                const SizedBox(height: 16),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                const SizedBox(width: 12),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        'Advokatlarni Saralash Filtrlari',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: _AdvokatPalette.primaryNavy,
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.2,
+                                        ),
+                                      ),
+                                      SizedBox(height: 2),
+                                      Text(
+                                        'Hudud, soha, tajriba, reyting va narx bo‘yicha',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: _AdvokatPalette.secondaryText,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                GestureDetector(
+                                  onTap: () {
+                                    regionSearchCtrl.clear();
+                                    setModalState(() {
+                                      _selectedRegion = 'Barchasi';
+                                      _selectedSpecializations.clear();
+                                      _minExperienceYears = 0;
+                                      _minRating = 0.0;
+                                      _onlyOnline = false;
+                                      _maxPriceUzs = 0;
+                                    });
+                                    setState(() {});
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: _AdvokatPalette.divider,
+                                      ),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        Icon(
+                                          Icons.refresh_rounded,
+                                          size: 14,
+                                          color: _AdvokatPalette.primaryBlue,
+                                        ),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'Tozalash',
+                                          style: TextStyle(
+                                            color: _AdvokatPalette.primaryBlue,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1, color: _AdvokatPalette.divider),
+
+                      Flexible(
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              // 1. Hudud
+                              _FilterSectionHeader(
+                                icon: Icons.location_on_outlined,
+                                title: 'Hudud',
+                                subtitle: 'Advokat joylashgan hududni tanlang',
+                                badgeText: regionBadge,
+                              ),
+                              const SizedBox(height: 12),
+                              _FilterSearchField(
+                                controller: regionSearchCtrl,
+                                hintText: 'Hududni qidirish...',
+                                onChanged: (_) => setModalState(() {}),
+                                onClear: () {
+                                  regionSearchCtrl.clear();
+                                  setModalState(() {});
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                              if (visibleRegions.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 8),
+                                  child: Text(
+                                    'Hudud topilmadi',
+                                    style: TextStyle(
+                                      color: _AdvokatPalette.secondaryText,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                )
+                              else
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: visibleRegions.map((region) {
+                                    final active = _selectedRegion == region;
+                                    return _FilterChipPill(
+                                      label: region,
+                                      active: active,
+                                      onTap: () {
+                                        setModalState(
+                                          () => _selectedRegion = region,
+                                        );
+                                        setState(() {});
+                                      },
+                                    );
+                                  }).toList(),
+                                ),
+                              const SizedBox(height: 18),
+                              const Divider(
+                                height: 1,
+                                color: _AdvokatPalette.divider,
+                              ),
+                              const SizedBox(height: 16),
+
+                              // 2. Mutaxassislik
+                              _FilterSectionHeader(
+                                icon: Icons.balance_rounded,
+                                title: 'Mutaxassislik',
+                                subtitle: 'Ixtisoslashgan sohalarni tanlang',
+                                badgeText: specBadge,
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: YanRoleDataCatalog.specializations
+                                    .map((spec) {
+                                      final isAll = spec == 'Barchasi';
+                                      final active = isAll
+                                          ? _selectedSpecializations.isEmpty
+                                          : _selectedSpecializations.contains(
+                                              spec,
+                                            );
+                                      return _FilterChipPill(
+                                        label: spec,
+                                        active: active,
+                                        onTap: () {
+                                          setModalState(() {
+                                            if (isAll) {
+                                              _selectedSpecializations.clear();
+                                            } else if (_selectedSpecializations
+                                                .contains(spec)) {
+                                              _selectedSpecializations.remove(
+                                                spec,
+                                              );
+                                            } else {
+                                              _selectedSpecializations.add(
+                                                spec,
+                                              );
+                                            }
+                                          });
+                                          setState(() {});
+                                        },
+                                      );
+                                    })
+                                    .toList(),
+                              ),
+                              const SizedBox(height: 18),
+                              const Divider(
+                                height: 1,
+                                color: _AdvokatPalette.divider,
+                              ),
+                              const SizedBox(height: 16),
+
+                              // 3. Ish tajribasi
+                              _FilterSectionHeader(
+                                icon: Icons.work_outline_rounded,
+                                title: 'Ish tajribasi',
+                                subtitle: 'Kamida ish stajini tanlang',
+                                badgeText: expBadge,
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: <int>[0, 1, 3, 5, 10].map((years) {
+                                  final active = _minExperienceYears == years;
+                                  return _FilterChipPill(
+                                    label: years == 0
+                                        ? 'Barchasi'
+                                        : '$years+ yil',
+                                    active: active,
+                                    onTap: () {
+                                      setModalState(
+                                        () => _minExperienceYears = years,
+                                      );
+                                      setState(() {});
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 18),
+                              const Divider(
+                                height: 1,
+                                color: _AdvokatPalette.divider,
+                              ),
+                              const SizedBox(height: 16),
+
+                              // 4. Reyting
+                              _FilterSectionHeader(
+                                icon: Icons.star_outline_rounded,
+                                title: 'Reyting',
+                                subtitle: 'Minimal o‘rtacha bahoni tanlang',
+                                badgeText: ratingBadge,
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: <double>[0.0, 4.0, 4.5, 4.8].map((r) {
+                                  final active = _minRating == r;
+                                  return _FilterChipPill(
+                                    label: r == 0.0
+                                        ? 'Barchasi'
+                                        : '${r.toStringAsFixed(1)}+ ★',
+                                    active: active,
+                                    onTap: () {
+                                      setModalState(() => _minRating = r);
+                                      setState(() {});
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 18),
+                              const Divider(
+                                height: 1,
+                                color: _AdvokatPalette.divider,
+                              ),
+                              const SizedBox(height: 14),
+
+                              // 5. Onlayn maslahat
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: _onlyOnline
+                                        ? _AdvokatPalette.successGreen
+                                              .withValues(alpha: 0.45)
+                                        : _AdvokatPalette.divider,
+                                  ),
+                                ),
+                                child: Row(
                                   children: <Widget>[
                                     Container(
-                                      width: 42,
-                                      height: 42,
+                                      width: 34,
+                                      height: 34,
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFF1677D2),
-                                        borderRadius: BorderRadius.circular(13),
-                                        boxShadow: <BoxShadow>[
-                                          BoxShadow(
-                                            color: const Color(
-                                              0xFF1677D2,
-                                            ).withValues(alpha: 0.24),
-                                            blurRadius: 12,
-                                            offset: const Offset(0, 4),
-                                          ),
-                                        ],
+                                        color: _onlyOnline
+                                            ? const Color(0xFFECFDF5)
+                                            : _AdvokatPalette.mainBackground,
+                                        borderRadius: BorderRadius.circular(10),
                                       ),
-                                      child: const Icon(
-                                        CupertinoIcons.slider_horizontal_3,
-                                        color: Colors.white,
-                                        size: 20,
+                                      child: Icon(
+                                        Icons.wifi_tethering_rounded,
+                                        size: 18,
+                                        color: _onlyOnline
+                                            ? _AdvokatPalette.successGreen
+                                            : _AdvokatPalette.secondaryText,
                                       ),
                                     ),
                                     const SizedBox(width: 12),
@@ -4122,259 +5304,97 @@ class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
                                             CrossAxisAlignment.start,
                                         children: <Widget>[
                                           Text(
-                                            'Advokatlarni Saralash Filtrlari',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
+                                            'Onlayn maslahat',
                                             style: TextStyle(
-                                              color: Color(0xFF102B50),
-                                              fontSize: 16.8,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: -0.2,
+                                              color:
+                                                  _AdvokatPalette.primaryText,
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
                                             ),
                                           ),
-                                          SizedBox(height: 2),
+                                          SizedBox(height: 1),
                                           Text(
-                                            'Kerakli mezonlar bo‘yicha advokatlarni toping',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
+                                            'Faqat hozir onlayn bo‘lgan advokatlar',
                                             style: TextStyle(
-                                              color: Color(0xFF64748B),
+                                              color:
+                                                  _AdvokatPalette.secondaryText,
                                               fontSize: 12,
-                                              fontWeight: FontWeight.w500,
                                             ),
                                           ),
                                         ],
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    GestureDetector(
-                                      onTap: () {
-                                        regionSearchCtrl.clear();
-                                        setModalState(() {
-                                          _selectedRegion = 'Barchasi';
-                                          _selectedSpecializations.clear();
-                                          _minExperienceYears = 0;
-                                        });
+                                    Switch.adaptive(
+                                      value: _onlyOnline,
+                                      activeColor: _AdvokatPalette.successGreen,
+                                      onChanged: (v) {
+                                        setModalState(() => _onlyOnline = v);
                                         setState(() {});
                                       },
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 11,
-                                          vertical: 7,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius: BorderRadius.circular(
-                                            999,
-                                          ),
-                                          border: Border.all(
-                                            color: const Color(0xFFDCE6F2),
-                                          ),
-                                        ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: <Widget>[
-                                            Icon(
-                                              Icons.refresh_rounded,
-                                              size: 14,
-                                              color: Color(0xFF1677D2),
-                                            ),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              'Tozalash',
-                                              style: TextStyle(
-                                                color: Color(0xFF1677D2),
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
                                     ),
                                   ],
                                 ),
-                              ],
-                            ),
-                          ),
-                          const Divider(height: 1, color: Color(0xFFE9F0F8)),
-
-                          // Scrollable Filter Sections
-                          Flexible(
-                            child: SingleChildScrollView(
-                              physics: const BouncingScrollPhysics(),
-                              padding: const EdgeInsets.fromLTRB(
-                                20,
-                                16,
-                                20,
-                                20,
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  // A. Viloyat / hudud
-                                  _FilterSectionHeader(
-                                    icon: Icons.location_on_outlined,
-                                    title: 'Viloyat / hudud',
-                                    subtitle:
-                                        'Advokat joylashgan hududni tanlang',
-                                    badgeText: regionBadge,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _FilterSearchField(
-                                    controller: regionSearchCtrl,
-                                    hintText: 'Hududni qidirish...',
-                                    onChanged: (_) => setModalState(() {}),
-                                    onClear: () {
-                                      regionSearchCtrl.clear();
-                                      setModalState(() {});
-                                    },
-                                  ),
-                                  const SizedBox(height: 12),
-                                  if (visibleRegions.isEmpty)
-                                    const Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        vertical: 8,
-                                      ),
-                                      child: Text(
-                                        'Hudud topilmadi',
-                                        style: TextStyle(
-                                          color: Color(0xFF64748B),
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    )
-                                  else
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: visibleRegions.map((region) {
-                                        final active =
-                                            _selectedRegion == region;
-                                        return _FilterChipPill(
-                                          label: region,
-                                          active: active,
-                                          onTap: () {
-                                            setModalState(
-                                              () => _selectedRegion = region,
-                                            );
-                                            setState(() {});
-                                          },
-                                        );
-                                      }).toList(),
-                                    ),
-                                  const SizedBox(height: 20),
-                                  const Divider(
-                                    height: 1,
-                                    color: Color(0xFFE9F0F8),
-                                  ),
-                                  const SizedBox(height: 18),
+                              const SizedBox(height: 18),
+                              const Divider(
+                                height: 1,
+                                color: _AdvokatPalette.divider,
+                              ),
+                              const SizedBox(height: 16),
 
-                                  // B. Mutaxassisligi (Multi-select + Barcha sohalar smart match)
-                                  _FilterSectionHeader(
-                                    icon: Icons.balance_rounded,
-                                    title: 'Mutaxassisligi',
-                                    subtitle:
-                                        'Advokatning ixtisoslashgan sohasini tanlang',
-                                    badgeText: specBadge,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: YanRoleDataCatalog.specializations
-                                        .map((spec) {
-                                          final isAll = spec == 'Barchasi';
-                                          final active = isAll
-                                              ? _selectedSpecializations.isEmpty
-                                              : _selectedSpecializations
-                                                    .contains(spec);
-                                          return _FilterChipPill(
-                                            label: spec,
-                                            active: active,
-                                            onTap: () {
-                                              setModalState(() {
-                                                if (isAll) {
-                                                  _selectedSpecializations
-                                                      .clear();
-                                                } else if (_selectedSpecializations
-                                                    .contains(spec)) {
-                                                  _selectedSpecializations
-                                                      .remove(spec);
-                                                } else {
-                                                  _selectedSpecializations.add(
-                                                    spec,
-                                                  );
-                                                }
-                                              });
-                                              setState(() {});
-                                            },
-                                          );
-                                        })
-                                        .toList(),
-                                  ),
-                                  const SizedBox(height: 20),
-                                  const Divider(
-                                    height: 1,
-                                    color: Color(0xFFE9F0F8),
-                                  ),
-                                  const SizedBox(height: 18),
-
-                                  // C. Ish tajribasi
-                                  _FilterSectionHeader(
-                                    icon: Icons.work_outline_rounded,
-                                    title: 'Ish tajribasi',
-                                    subtitle:
-                                        'Advokatning ish stajini tanlang',
-                                    badgeText: expBadge,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: <int>[0, 1, 3, 5, 10].map((years) {
-                                      final active =
-                                          _minExperienceYears == years;
+                              // 6. Narx
+                              _FilterSectionHeader(
+                                icon: Icons.payments_outlined,
+                                title: 'Narx (konsultatsiya)',
+                                subtitle: 'Maksimal konsultatsiya narxi',
+                                badgeText: priceBadge,
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: <int>[0, 100000, 200000, 500000]
+                                    .map((price) {
+                                      final active = _maxPriceUzs == price;
                                       return _FilterChipPill(
-                                        label: years == 0
+                                        label: price == 0
                                             ? 'Barchasi'
-                                            : '$years+ yil',
+                                            : '${(price / 1000).round()} minggacha',
                                         active: active,
                                         onTap: () {
                                           setModalState(
-                                            () => _minExperienceYears = years,
+                                            () => _maxPriceUzs = price,
                                           );
                                           setState(() {});
                                         },
                                       );
-                                    }).toList(),
-                                  ),
-                                ],
+                                    })
+                                    .toList(),
                               ),
-                            ),
+                            ],
                           ),
-
-                          // Fixed Bottom Action Bar
-                          Container(
-                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              border: Border(
-                                top: BorderSide(color: Color(0xFFE9F0F8)),
-                              ),
-                            ),
-                            child: _FilterBottomAction(
-                              resultCount: _sortedLawyers.length,
-                              onPressed: () {
-                                FocusScope.of(sheetContext).unfocus();
-                                Navigator.pop(sheetContext);
-                              },
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          border: Border(
+                            top: BorderSide(color: _AdvokatPalette.divider),
+                          ),
+                        ),
+                        child: _FilterBottomAction(
+                          resultCount: _sortedLawyers.length,
+                          onPressed: () {
+                            FocusScope.of(sheetContext).unfocus();
+                            Navigator.pop(sheetContext);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             );
           },
@@ -4400,15 +5420,20 @@ class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
     );
   }
 
-  void _openLawyerChatPage(LawyerDirectoryProfile lawyer) {
-    Navigator.of(context).push(
+  Future<void> _openLawyerChatPage(
+    LawyerDirectoryProfile lawyer, {
+    String? initialCallMode,
+  }) async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AdvocateClientChatPage(
           lawyer: lawyer,
           profile: widget.profile,
+          initialCallMode: initialCallMode,
         ),
       ),
     );
+    YanUnreadChatTracker.instance.refresh();
   }
 
   @override
@@ -4417,369 +5442,605 @@ class _AdvokatxonaDirectoryPageState extends State<_AdvokatxonaDirectoryPage> {
       widget.profile.contractedLawyerId,
     );
     final allLawyers = _sortedLawyers;
+    final bottomSafePad = 114 + MediaQuery.paddingOf(context).bottom;
 
-    return CustomScrollView(
-      physics: const BouncingScrollPhysics(),
-      slivers: <Widget>[
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-          sliver: SliverToBoxAdapter(
-            child: _LawyerPageHeader(
-              title: widget.isMijozMode
-                  ? 'Advokatim va Advokatxona'
-                  : 'Shaxsiy Advokatlar',
-              subtitle: 'O‘zingizga mos advokatni toping',
-              lawyerCount: allLawyers.length,
-              contextTag: _selectedRegion == 'Barchasi'
-                  ? 'Rasmiy ro‘yxatdan o‘tgan advokatlar'
-                  : _selectedRegion,
-              isLoading: _isLoadingAdvocates,
-              activeFilterCount: _activeFilterCount,
-              onRefresh: _fetchRealAdvocatesFromSupabase,
-              onFilterTap: _openCollapsedFilterSheet,
-            ),
-          ),
-        ),
+    return Container(
+      color: _AdvokatPalette.mainBackground,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: ValueListenableBuilder<List<AdvocateClientLink>>(
+          valueListenable: ContractLinkRepository.instance.links,
+          builder: (context, allLinks, _) {
+            final authId = Supabase.instance.client.auth.currentUser?.id ?? '';
+            final profileId = userProfile.value.clientId;
+            final effectiveClientId = authId.isNotEmpty ? authId : profileId;
+            final myLinkedAdvocates = allLinks.where((l) {
+              if (!l.isActive || effectiveClientId.isEmpty) return false;
+              return YanRoleDataCatalog.isSameParticipant(
+                l.clientId,
+                effectiveClientId,
+              );
+            }).toList();
 
-        SliverToBoxAdapter(
-          child: ValueListenableBuilder<List<AdvocateClientLink>>(
-            valueListenable: ContractLinkRepository.instance.links,
-            builder: (context, allLinks, _) {
-              final authId = Supabase.instance.client.auth.currentUser?.id ?? '';
-              final profileId = userProfile.value.clientId;
-              final myNameNorm = userProfile.value.displayName.trim().toLowerCase();
-              final myLinkedAdvocates = allLinks.where((l) {
-                if (!l.isActive) return false;
-                return (authId.isNotEmpty &&
-                        YanRoleDataCatalog.isSameParticipant(l.clientId, authId)) ||
-                    (profileId.isNotEmpty &&
-                        YanRoleDataCatalog.isSameParticipant(l.clientId, profileId)) ||
-                    (myNameNorm.isNotEmpty &&
-                        l.clientName.trim().toLowerCase() == myNameNorm);
-              }).toList();
-              if (myLinkedAdvocates.isEmpty) return const SizedBox.shrink();
+            return ValueListenableBuilder<List<ConsultationBooking>>(
+              valueListenable: ConsultationRepository.instance.consultations,
+              builder: (context, allBookings, _) {
+                final myId = authId.isNotEmpty
+                    ? authId
+                    : userProfile.value.clientId;
+                final activeBookings = allBookings
+                    .where(
+                      (b) =>
+                          YanRoleDataCatalog.isSameParticipant(
+                            b.clientId,
+                            myId,
+                          ) &&
+                          b.isActiveStatus &&
+                          !b.isExpired(),
+                    )
+                    .toList()
+                  ..sort((a, b) => a.slotStart.compareTo(b.slotStart));
 
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const Row(
-                      children: <Widget>[
-                        Icon(Icons.verified_user_rounded, size: 15, color: Color(0xFF059669)),
-                        SizedBox(width: 6),
-                        Text(
-                          'SHAXSIY ADVOKATIM (RASMIY SHARTNOMA FAOL)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.6,
-                            color: Color(0xFF059669),
+                return ValueListenableBuilder<Map<String, int>>(
+                  valueListenable:
+                      YanUnreadChatTracker.instance.unreadBySender,
+                  builder: (context, unreadMap, _) {
+                    final totalUnreadMessages = unreadMap.values.fold<int>(
+                      0,
+                      (sum, c) => sum + c,
+                    );
+                    final hasNotifications = totalUnreadMessages > 0 ||
+                        myLinkedAdvocates.isNotEmpty ||
+                        activeBookings.isNotEmpty;
+
+                    return AnnotatedRegion<SystemUiOverlayStyle>(
+                      value: SystemUiOverlayStyle.dark,
+                      child: Column(
+                        children: <Widget>[
+                          // Fixed Navy Hero Header + Search Bar + Summary Strip (does NOT scroll)
+                          _LawyerPageHeader(
+                            title: widget.isMijozMode
+                                ? 'Advokatim va Advokatxona'
+                                : 'Shaxsiy Advokatlar',
+                            subtitle: 'O‘zingizga mos advokatni toping',
+                            lawyerCount: allLawyers.length,
+                            contextTag: _selectedRegion == 'Barchasi'
+                                ? 'Rasmiy ro‘yxatdan o‘tgan advokatlar'
+                                : _selectedRegion,
+                            isLoading: _isLoadingAdvocates,
+                            activeFilterCount: _activeFilterCount,
+                            hasNotifications: hasNotifications,
+                            unreadMessageCount: totalUnreadMessages,
+                            searchController: _searchController,
+                            onSearchChanged: (value) =>
+                                setState(() => _searchQuery = value),
+                            onSearchClear: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                            onNotificationTap: () => _openNotificationsSheet(
+                              myLinkedAdvocates,
+                              activeBookings,
+                              unreadMap,
+                            ),
+                        onRefresh: _fetchRealAdvocatesFromSupabase,
+                        onFilterTap: _openCollapsedFilterSheet,
+                      ),
+                      const SizedBox(height: 6),
+
+                      // Only the content below the fixed header scrolls smoothly
+                      Expanded(
+                        child: ClipRect(
+                          child: RefreshIndicator(
+                            color: _AdvokatPalette.primaryBlue,
+                            backgroundColor: Colors.white,
+                            onRefresh: _fetchRealAdvocatesFromSupabase,
+                            child: CustomScrollView(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              physics: const AlwaysScrollableScrollPhysics(
+                                parent: BouncingScrollPhysics(),
+                              ),
+                              slivers: <Widget>[
+                      // 1. Scrollable content starts here
+
+                      // 2. Personal Lawyer Card(s) — Active Official Contract
+                      if (myLinkedAdvocates.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              children: myLinkedAdvocates.map((link) {
+                                final matchedAdv = YanRoleDataCatalog
+                                    .registeredLawyers
+                                    .value
+                                    .where(
+                                      (a) => YanRoleDataCatalog
+                                          .isSameParticipant(
+                                            a.id,
+                                            link.advocateId,
+                                          ),
+                                    )
+                                    .firstOrNull;
+                                final advPeer = matchedAdv ??
+                                    LawyerDirectoryProfile(
+                                      id: link.advocateId,
+                                      fullName: link.advocateName.isEmpty
+                                          ? 'Shaxsiy Advokat'
+                                          : link.advocateName,
+                                      title: 'Shaxsiy Advokat • Shartnoma faol',
+                                      region: 'Toshkent shahri',
+                                      specialization: 'Shaxsiy huquqiy himoya',
+                                      experienceYears: 5,
+                                      rating: 5.0,
+                                      feedbackCount: 1,
+                                      wonCasesCount: 9,
+                                      consultationPriceUzs: 99000,
+                                      contractMonthlyNote:
+                                          'Rasmiy shartnoma asosida',
+                                      licenseNumber: 'Tasdiqlangan',
+                                      phone: '+998',
+                                      assistantName: '-',
+                                      assistantRole: '',
+                                      assistantPhone: '',
+                                      bio:
+                                          'Siz bilan rasmiy shartnoma orqali bog‘langan shaxsiy advokat.',
+                                      feedbacks: const <LawyerFeedbackItem>[],
+                                    );
+                                final personalUnread =
+                                    YanUnreadChatTracker.instance
+                                        .countForSender(link.advocateId);
+                                return PersonalLawyerCard(
+                                  link: link,
+                                  lawyer: advPeer,
+                                  unreadCount: personalUnread,
+                                  onProfileTap: () =>
+                                      _openLawyerProfilePage(advPeer),
+                                  onOpenChat: () =>
+                                      _openLawyerChatPage(advPeer),
+                                  onStartCall: (isVideo) => _openLawyerChatPage(
+                                    advPeer,
+                                    initialCallMode:
+                                        isVideo ? 'video' : 'audio',
+                                  ),
+                                  onOpenCaseFolder: () =>
+                                      CaseFolderPage.openFromLink(
+                                        context,
+                                        linkId: link.id,
+                                        advocateId: link.advocateId,
+                                        clientId: link.clientId,
+                                        clientName: link.clientName,
+                                      ),
+                                  onOpenProgress: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => CaseProgressStepperPage(
+                                          advocateId: link.advocateId,
+                                          clientId: link.clientId,
+                                          peerName: advPeer.fullName,
+                                          isAdvocate: false,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                );
+                              }).toList(),
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ...myLinkedAdvocates.map((link) {
-                      final matchedAdv = YanRoleDataCatalog.registeredLawyers.value
-                          .where((a) => YanRoleDataCatalog.isSameParticipant(a.id, link.advocateId))
-                          .firstOrNull;
-                      final advPeer = matchedAdv ??
-                          LawyerDirectoryProfile(
-                            id: link.advocateId,
-                            fullName: link.advocateName.isEmpty
-                                ? 'Shaxsiy Advokat'
-                                : link.advocateName,
-                            title: 'Shaxsiy Advokat • Shartnoma faol',
-                            region: 'Toshkent shahri',
-                            specialization: 'Shaxsiy huquqiy himoya',
-                            experienceYears: 5,
-                            rating: 5.0,
-                            feedbackCount: 1,
-                            wonCasesCount: 12,
-                            consultationPriceUzs: 99000,
-                            contractMonthlyNote: 'Shartnoma tasdiqlangan',
-                            licenseNumber: 'Tasdiqlangan',
-                            phone: '+998',
-                            assistantName: '-',
-                            assistantRole: '',
-                            assistantPhone: '',
-                            bio: 'Siz bilan rasmiy shartnoma orqali bog‘langan shaxsiy advokat.',
-                            feedbacks: const <LawyerFeedbackItem>[],
-                          );
-                      return _LinkedContractCard(
-                        link: link,
-                        isAdvocateView: false,
-                        onOpenChat: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => AdvocateClientChatPage(
-                                lawyer: advPeer,
-                                profile: userProfile.value,
-                              ),
-                            ),
-                          );
-                        },
-                        onStartCall: (isVideo) {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => AdvocateClientChatPage(
-                                lawyer: advPeer,
-                                profile: userProfile.value,
-                                initialCallMode: isVideo ? 'video' : 'audio',
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    }),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
 
-        SliverToBoxAdapter(
-          child: ValueListenableBuilder<List<ConsultationBooking>>(
-            valueListenable: ConsultationRepository.instance.consultations,
-            builder: (context, allBookings, _) {
-              final authId = Supabase.instance.client.auth.currentUser?.id ?? '';
-              final myId = authId.isNotEmpty ? authId : userProfile.value.clientId;
-              final activeBookings = allBookings
-                  .where((b) =>
-                      YanRoleDataCatalog.isSameParticipant(b.clientId, myId) &&
-                      b.isActiveStatus &&
-                      !b.isExpired())
-                  .toList()
-                ..sort((a, b) => a.slotStart.compareTo(b.slotStart));
-              if (activeBookings.isEmpty) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 2),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const Row(
-                      children: <Widget>[
-                        Icon(Icons.push_pin_rounded, size: 15, color: YanColors.primaryBlue),
-                        SizedBox(width: 6),
-                        Text(
-                          'BAND QILINGAN KONSULTATSIYALARINGIZ',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.6,
-                            color: YanColors.primaryBlue,
+                      // 3. Active Booked Consultations Banner
+                      if (activeBookings.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                const Row(
+                                  children: <Widget>[
+                                    Icon(
+                                      Icons.push_pin_rounded,
+                                      size: 14,
+                                      color: _AdvokatPalette.primaryBlue,
+                                    ),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'BAND QILINGAN KONSULTATSIYALAR',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.5,
+                                        color: _AdvokatPalette.primaryBlue,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                ...activeBookings.map((booking) {
+                                  return _PinnedConsultationBannerCard(
+                                    booking: booking,
+                                    isAdvocateView: false,
+                                    onOpenChat: () {
+                                      final matchedAdv = YanRoleDataCatalog
+                                          .registeredLawyers
+                                          .value
+                                          .where(
+                                            (a) => YanRoleDataCatalog
+                                                .isSameParticipant(
+                                                  a.id,
+                                                  booking.advocateId,
+                                                ),
+                                          )
+                                          .firstOrNull;
+                                      final peer = matchedAdv ??
+                                          LawyerDirectoryProfile(
+                                            id: booking.advocateId,
+                                            fullName: booking.advocateName,
+                                            title:
+                                                booking.advocateTitle.isEmpty
+                                                    ? 'Rasmiy Advokat'
+                                                    : booking.advocateTitle,
+                                            region: 'Toshkent shahri',
+                                            specialization: booking
+                                                    .advocateSpecialization
+                                                    .isEmpty
+                                                ? 'Yuridik konsultatsiya'
+                                                : booking
+                                                      .advocateSpecialization,
+                                            experienceYears: 5,
+                                            rating: 5.0,
+                                            feedbackCount: 1,
+                                            wonCasesCount: 10,
+                                            consultationPriceUzs: 99000,
+                                            contractMonthlyNote:
+                                                'YAN360 Advokati',
+                                            licenseNumber: 'Tasdiqlangan',
+                                            phone: '+998',
+                                            assistantName: '-',
+                                            assistantRole: '',
+                                            assistantPhone: '',
+                                            bio: 'YAN360 rasmiy advokati.',
+                                            feedbacks:
+                                                const <LawyerFeedbackItem>[],
+                                          );
+                                      _openLawyerChatPage(peer);
+                                    },
+                                  );
+                                }),
+                              ],
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ...activeBookings.map((booking) {
-                      return _PinnedConsultationBannerCard(
-                        booking: booking,
-                        isAdvocateView: false,
-                        onOpenChat: () {
-                          final matchedAdv = YanRoleDataCatalog.registeredLawyers.value
-                              .where((a) => YanRoleDataCatalog.isSameParticipant(a.id, booking.advocateId))
-                              .firstOrNull;
-                          final peer = matchedAdv ??
-                              LawyerDirectoryProfile(
-                                id: booking.advocateId,
-                                fullName: booking.advocateName,
-                                title: booking.advocateTitle.isEmpty
-                                    ? 'Rasmiy Advokat'
-                                    : booking.advocateTitle,
-                                region: 'Toshkent shahri',
-                                specialization: booking.advocateSpecialization.isEmpty
-                                    ? 'Yuridik konsultatsiya'
-                                    : booking.advocateSpecialization,
-                                experienceYears: 5,
-                                rating: 5.0,
-                                feedbackCount: 1,
-                                wonCasesCount: 10,
-                                consultationPriceUzs: 99000,
-                                contractMonthlyNote: 'YAN360 Advokati',
-                                licenseNumber: 'Tasdiqlangan',
-                                phone: '+998',
-                                assistantName: '-',
-                                assistantRole: '',
-                                assistantPhone: '',
-                                bio: 'YAN360 rasmiy advokati.',
-                                feedbacks: const <LawyerFeedbackItem>[],
-                              );
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => AdvocateClientChatPage(
-                                lawyer: peer,
-                                profile: userProfile.value,
-                              ),
+
+                      // 4. Pinned Contract Lawyer Banner (if legacy pinnedLawyer exists without active link)
+                      if (pinnedLawyer != null && myLinkedAdvocates.isEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                          sliver: SliverToBoxAdapter(
+                            child: _PinnedAdvocateBannerCard(
+                              lawyer: pinnedLawyer,
+                              profile: widget.profile,
+                              onProfileTap: () =>
+                                  _openLawyerProfilePage(pinnedLawyer),
+                              onMessageTap: () =>
+                                  _openLawyerChatPage(pinnedLawyer),
                             ),
-                          );
-                        },
-                      );
-                    }),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
+                          ),
+                        ),
 
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-          sliver: SliverToBoxAdapter(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              child: Row(
-                children: <Widget>[
-                  _SortTabPill(
-                    icon: Icons.star_outline_rounded,
-                    label: 'Tavsiya etilgan',
-                    selected: _sortMode == _LawyerSortMode.recommended,
-                    onTap: () => setState(
-                      () => _sortMode = _LawyerSortMode.recommended,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _SortTabPill(
-                    icon: Icons.bar_chart_rounded,
-                    label: 'Eng yuqori reyting',
-                    selected: _sortMode == _LawyerSortMode.highestRated,
-                    onTap: () => setState(
-                      () => _sortMode = _LawyerSortMode.highestRated,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _SortTabPill(
-                    icon: Icons.chat_bubble_outline_rounded,
-                    label: 'Ko‘p izohlar',
-                    selected: _sortMode == _LawyerSortMode.mostReviewed,
-                    onTap: () => setState(
-                      () => _sortMode = _LawyerSortMode.mostReviewed,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+                      // 5. Sticky Filter Chips + Section Heading (pins right under fixed header)
+                      SliverPersistentHeader(
+                        pinned: true,
+                        delegate: _StickyFilterSectionDelegate(
+                          height: 102,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: <Widget>[
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                physics: const BouncingScrollPhysics(),
+                                child: Row(
+                                  children: <Widget>[
+                                    FilterChipWidget(
+                                      icon: Icons.auto_awesome_rounded,
+                                      label: 'Tavsiya etilgan',
+                                      selected: _sortMode ==
+                                          _LawyerSortMode.recommended,
+                                      onTap: () => setState(
+                                        () => _sortMode =
+                                            _LawyerSortMode.recommended,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilterChipWidget(
+                                      icon: Icons.bar_chart_rounded,
+                                      label: 'Yuqori reyting',
+                                      selected: _sortMode ==
+                                          _LawyerSortMode.highestRated,
+                                      onTap: () => setState(
+                                        () => _sortMode =
+                                            _LawyerSortMode.highestRated,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilterChipWidget(
+                                      icon: Icons.workspace_premium_outlined,
+                                      label: 'Tajribali',
+                                      selected: _sortMode ==
+                                          _LawyerSortMode.experienced,
+                                      onTap: () => setState(
+                                        () => _sortMode =
+                                            _LawyerSortMode.experienced,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilterChipWidget(
+                                      icon: Icons.grid_view_rounded,
+                                      label: 'Barchasi',
+                                      selected:
+                                          _sortMode == _LawyerSortMode.all,
+                                      onTap: () => setState(
+                                        () => _sortMode = _LawyerSortMode.all,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: Row(
+                                  children: <Widget>[
+                                    Expanded(
+                                      child: Text(
+                                        _sectionHeading,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: _AdvokatPalette.primaryNavy,
+                                          fontSize: 17.5,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.25,
+                                        ),
+                                      ),
+                                    ),
+                                    if (_hasAnyFilterOrSearch ||
+                                        _sortMode != _LawyerSortMode.all)
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: _resetAllFilters,
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                            vertical: 2,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: <Widget>[
+                                              Text(
+                                                'Barchasini ko‘rish',
+                                                style: TextStyle(
+                                                  color: _AdvokatPalette
+                                                      .primaryBlue,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              SizedBox(width: 3),
+                                              Icon(
+                                                Icons.arrow_forward_rounded,
+                                                size: 15,
+                                                color:
+                                                    _AdvokatPalette.primaryBlue,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
 
-        if (pinnedLawyer != null)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-            sliver: SliverToBoxAdapter(
-              child: _PinnedAdvocateBannerCard(
-                lawyer: pinnedLawyer,
-                profile: widget.profile,
-                onProfileTap: () => _openLawyerProfilePage(pinnedLawyer),
-                onMessageTap: () => _openLawyerChatPage(pinnedLawyer),
-              ),
-            ),
-          ),
-
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 118),
-          sliver: _isLoadingAdvocates
-              ? const SliverToBoxAdapter(
-                  child: Column(
-                    children: <Widget>[
-                      _LawyerSkeletonCard(),
-                      SizedBox(height: 12),
-                      _LawyerSkeletonCard(),
+                      // 7. Loading / Error / Empty / Lawyer Profile Cards List
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(16, 0, 16, bottomSafePad),
+                        sliver: _isLoadingAdvocates
+                            ? const SliverToBoxAdapter(
+                                child: Column(
+                                  children: <Widget>[
+                                    _LawyerSkeletonCard(),
+                                    SizedBox(height: 12),
+                                    _LawyerSkeletonCard(),
+                                  ],
+                                ),
+                              )
+                            : _loadError != null && allLawyers.isEmpty
+                            ? SliverToBoxAdapter(
+                                child: _DirectoryStatusCard(
+                                  icon: Icons.wifi_off_rounded,
+                                  title: 'Ulanishda xatolik',
+                                  subtitle: _loadError!,
+                                  actionLabel: 'Qaytadan yuklash',
+                                  onAction: _fetchRealAdvocatesFromSupabase,
+                                ),
+                              )
+                            : allLawyers.isEmpty
+                            ? SliverToBoxAdapter(
+                                child: _DirectoryStatusCard(
+                                  icon: _hasAnyFilterOrSearch
+                                      ? Icons.search_off_rounded
+                                      : Icons.balance_rounded,
+                                  title: _hasAnyFilterOrSearch
+                                      ? 'Qidiruv bo‘yicha advokat topilmadi'
+                                      : 'Hozircha advokatlar topilmadi',
+                                  subtitle: _hasAnyFilterOrSearch
+                                      ? 'Boshqa so‘z, hudud yoki mutaxassislikni tanlab ko‘ring yoxud filtrlarni tozalang.'
+                                      : 'Ro‘yxatni yangilab ko‘ring.',
+                                  actionLabel: _hasAnyFilterOrSearch
+                                      ? 'Filtrlarni tozalash'
+                                      : 'Ro‘yxatni yangilash',
+                                  onAction: _hasAnyFilterOrSearch
+                                      ? _resetAllFilters
+                                      : _fetchRealAdvocatesFromSupabase,
+                                ),
+                              )
+                            : SliverList(
+                                delegate: SliverChildBuilderDelegate(
+                                  (context, index) {
+                                    final lawyer = allLawyers[index];
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 12),
+                                      child: LawyerProfileCard(
+                                        lawyer: lawyer,
+                                        isPinnedContract:
+                                            lawyer.id ==
+                                            widget.profile.contractedLawyerId,
+                                        unreadCount: YanUnreadChatTracker
+                                            .instance
+                                            .countForSender(lawyer.id),
+                                        onProfileTap: () =>
+                                            _openLawyerProfilePage(lawyer),
+                                        onMessageTap: () =>
+                                            _openLawyerChatPage(lawyer),
+                                      ),
+                                    );
+                                  },
+                                  childCount: allLawyers.length,
+                                ),
+                              ),
+                      ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
-                )
-              : allLawyers.isEmpty
-                  ? SliverToBoxAdapter(
-                      child: Container(
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: const Color(0xFFE3ECF6)),
-                        ),
-                        child: Column(
-                          children: <Widget>[
-                            Container(
-                              width: 54,
-                              height: 54,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFEAF3FC),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.balance_rounded,
-                                color: Color(0xFF1677D2),
-                                size: 26,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              _activeFilterCount > 0
-                                  ? 'Tanlangan filtrlar bo‘yicha advokat topilmadi'
-                                  : 'Hozircha advokatlar topilmadi',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Color(0xFF102B50),
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              _activeFilterCount > 0
-                                  ? 'Boshqa hudud yoki mutaxassislikni tanlab ko‘ring yoxud filtrlarni tozalang.'
-                                  : 'Ro‘yxatni yangilab ko‘ring.',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Color(0xFF64748B),
-                                fontSize: 13,
-                                height: 1.4,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            LiquidActionButton(
-                              label: _activeFilterCount > 0
-                                  ? 'Filtrlarni tozalash'
-                                  : 'Ro‘yxatni yangilash',
-                              icon: CupertinoIcons.refresh,
-                              compact: true,
-                              onPressed: _activeFilterCount > 0
-                                  ? () => setState(() {
-                                      _selectedRegion = 'Barchasi';
-                                      _selectedSpecializations.clear();
-                                      _minExperienceYears = 0;
-                                    })
-                                  : _fetchRealAdvocatesFromSupabase,
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final lawyer = allLawyers[index];
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 13),
-                            child: _AdvocateDirectoryCard(
-                              lawyer: lawyer,
-                              isPinnedContract:
-                                  lawyer.id ==
-                                  widget.profile.contractedLawyerId,
-                              onProfileTap: () =>
-                                  _openLawyerProfilePage(lawyer),
-                              onMessageTap: () => _openLawyerChatPage(lawyer),
-                            ),
-                          );
-                        },
-                        childCount: allLawyers.length,
-                      ),
-                    ),
+                );
+                  },
+                );
+              },
+            );
+          },
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _StickyFilterSectionDelegate extends SliverPersistentHeaderDelegate {
+  const _StickyFilterSectionDelegate({
+    required this.height,
+    required this.child,
+  });
+
+  final double height;
+  final Widget child;
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.mainBackground,
+        border: overlapsContent
+            ? const Border(
+                bottom: BorderSide(color: _AdvokatPalette.divider, width: 1),
+              )
+            : null,
+      ),
+      child: child,
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _StickyFilterSectionDelegate oldDelegate) => true;
+}
+
+class CustomSearchBar extends StatelessWidget {
+  const CustomSearchBar({
+    super.key,
+    required this.controller,
+    required this.hintText,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 46,
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.mainBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _AdvokatPalette.divider),
+      ),
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => FocusScope.of(context).unfocus(),
+        style: const TextStyle(
+          color: _AdvokatPalette.primaryText,
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+        ),
+        decoration: InputDecoration(
+          hintText: hintText,
+          hintStyle: const TextStyle(
+            color: _AdvokatPalette.secondaryText,
+            fontSize: 13.8,
+            fontWeight: FontWeight.w400,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: _AdvokatPalette.secondaryText,
+            size: 20,
+          ),
+          suffixIcon: controller.text.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Tozalash',
+                  onPressed: onClear,
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: _AdvokatPalette.secondaryText,
+                    size: 18,
+                  ),
+                )
+              : null,
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -4792,6 +6053,12 @@ class _LawyerPageHeader extends StatelessWidget {
     required this.contextTag,
     required this.isLoading,
     required this.activeFilterCount,
+    required this.hasNotifications,
+    this.unreadMessageCount = 0,
+    required this.searchController,
+    required this.onSearchChanged,
+    required this.onSearchClear,
+    required this.onNotificationTap,
     required this.onRefresh,
     required this.onFilterTap,
   });
@@ -4802,196 +6069,1192 @@ class _LawyerPageHeader extends StatelessWidget {
   final String contextTag;
   final bool isLoading;
   final int activeFilterCount;
+  final bool hasNotifications;
+  final int unreadMessageCount;
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onSearchClear;
+  final VoidCallback onNotificationTap;
   final VoidCallback onRefresh;
   final VoidCallback onFilterTap;
 
   @override
   Widget build(BuildContext context) {
+    final topPad = MediaQuery.paddingOf(context).top;
+
     return Column(
       children: <Widget>[
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: const Color(0xFFEAF3FC),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFD6E6FA)),
-              ),
-              child: const Icon(
-                Icons.balance_rounded,
-                color: Color(0xFF1677D2),
-                size: 22,
-              ),
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.fromLTRB(16, topPad + 12, 16, 16),
+          decoration: const BoxDecoration(
+            color: _AdvokatPalette.cardBackground,
+            border: Border(
+              bottom: BorderSide(color: _AdvokatPalette.divider, width: 1),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF102B50),
-                      fontSize: 19.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: onRefresh,
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFDCE6F2)),
-                  boxShadow: const <BoxShadow>[
-                    BoxShadow(
-                      color: Color(0x0A102B50),
-                      blurRadius: 8,
-                      offset: Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: isLoading
-                    ? const CupertinoActivityIndicator(
-                        color: Color(0xFF1677D2),
-                      )
-                    : const Icon(
-                        Icons.refresh_rounded,
-                        color: Color(0xFF1677D2),
-                        size: 19,
-                      ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: onFilterTap,
-              child: Stack(
-                clipBehavior: Clip.none,
+          ),
+          child: Column(
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
-                      color: activeFilterCount > 0
-                          ? const Color(0xFF1677D2)
-                          : Colors.white,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: activeFilterCount > 0
-                            ? const Color(0xFF1677D2)
-                            : const Color(0xFFDCE6F2),
-                      ),
-                      boxShadow: const <BoxShadow>[
-                        BoxShadow(
-                          color: Color(0x0A102B50),
-                          blurRadius: 8,
-                          offset: Offset(0, 3),
+                      color: _AdvokatPalette.softBlue,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const Icon(
+                      Icons.balance_rounded,
+                      color: _AdvokatPalette.primaryBlue,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: _AdvokatPalette.primaryText,
+                            fontSize: 20.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: _AdvokatPalette.secondaryText,
+                            fontSize: 12.8,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ],
                     ),
-                    child: Icon(
-                      CupertinoIcons.slider_horizontal_3,
-                      color: activeFilterCount > 0
-                          ? Colors.white
-                          : const Color(0xFF102B50),
-                      size: 18,
-                    ),
                   ),
-                  if (activeFilterCount > 0)
-                    Positioned(
-                      right: -2,
-                      top: -2,
-                      child: Container(
-                        width: 18,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF16A36A),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 1.5),
-                        ),
-                        child: Center(
-                          child: Text(
-                            '$activeFilterCount',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w900,
+                  const SizedBox(width: 8),
+                  // Notification button (44x44 accessible touch target)
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: onNotificationTap,
+                      customBorder: const CircleBorder(),
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.none,
+                          children: <Widget>[
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: _AdvokatPalette.softBlue,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: _AdvokatPalette.divider,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.notifications_none_rounded,
+                                color: _AdvokatPalette.primaryBlue,
+                                size: 20,
+                              ),
                             ),
-                          ),
+                            if (unreadMessageCount > 0)
+                              Positioned(
+                                right: -2,
+                                top: -2,
+                                child: UnreadCountBadge(
+                                  count: unreadMessageCount,
+                                  compact: true,
+                                  borderColor: _AdvokatPalette.cardBackground,
+                                ),
+                              )
+                            else if (hasNotifications)
+                              Positioned(
+                                right: 5,
+                                top: 5,
+                                child: Container(
+                                  width: 9,
+                                  height: 9,
+                                  decoration: BoxDecoration(
+                                    color: _AdvokatPalette.successGreen,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: _AdvokatPalette.cardBackground,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 4),
+                  // Filter/settings button (44x44 accessible touch target)
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: onFilterTap,
+                      customBorder: const CircleBorder(),
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.none,
+                          children: <Widget>[
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: activeFilterCount > 0
+                                    ? _AdvokatPalette.primaryBlue
+                                    : _AdvokatPalette.softBlue,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: activeFilterCount > 0
+                                      ? _AdvokatPalette.primaryBlue
+                                      : _AdvokatPalette.divider,
+                                ),
+                              ),
+                              child: Icon(
+                                CupertinoIcons.slider_horizontal_3,
+                                color: activeFilterCount > 0
+                                    ? Colors.white
+                                    : _AdvokatPalette.primaryBlue,
+                                size: 19,
+                              ),
+                            ),
+                            if (activeFilterCount > 0)
+                              Positioned(
+                                right: 1,
+                                top: 1,
+                                child: Container(
+                                  width: 18,
+                                  height: 18,
+                                  decoration: BoxDecoration(
+                                    color: _AdvokatPalette.successGreen,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: _AdvokatPalette.primaryNavy,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      '$activeFilterCount',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF3F7FC),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE3ECF6)),
+              const SizedBox(height: 14),
+              CustomSearchBar(
+                controller: searchController,
+                hintText: 'Advokat yoki mutaxassislikni qidiring...',
+                onChanged: onSearchChanged,
+                onClear: onSearchClear,
+              ),
+            ],
           ),
-          child: Row(
+        ),
+        // Compact Summary Info Strip
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: _AdvokatPalette.cardBackground,
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: _AdvokatPalette.divider),
+            ),
+            child: Row(
+              children: <Widget>[
+                const Icon(
+                  Icons.groups_rounded,
+                  size: 16,
+                  color: _AdvokatPalette.primaryBlue,
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  '$lawyerCount ta advokat topildi',
+                  style: const TextStyle(
+                    color: _AdvokatPalette.primaryText,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Container(
+                  height: 13,
+                  width: 1,
+                  margin: const EdgeInsets.symmetric(horizontal: 10),
+                  color: _AdvokatPalette.divider,
+                ),
+                const Icon(
+                  Icons.verified_rounded,
+                  size: 14,
+                  color: _AdvokatPalette.secondaryText,
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    contextTag,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _AdvokatPalette.secondaryText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                InkWell(
+                  onTap: isLoading ? null : onRefresh,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: isLoading
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: _AdvokatPalette.primaryBlue,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.refresh_rounded,
+                            size: 16,
+                            color: _AdvokatPalette.primaryBlue,
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Independently copyable identifier widget (min 44x44 touch target).
+/// Always copies the complete untruncated [fullId] to clipboard.
+class CopyableIdWidget extends StatefulWidget {
+  const CopyableIdWidget({
+    super.key,
+    required this.label,
+    required this.fullId,
+    required this.displayId,
+    required this.copiedMessage,
+    required this.icon,
+  });
+
+  final String label;
+  final String fullId;
+  final String displayId;
+  final String copiedMessage;
+  final IconData icon;
+
+  @override
+  State<CopyableIdWidget> createState() => _CopyableIdWidgetState();
+}
+
+class _CopyableIdWidgetState extends State<CopyableIdWidget> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copyFullId() async {
+    final valueToCopy = widget.fullId.trim();
+    if (valueToCopy.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: valueToCopy));
+    HapticFeedback.lightImpact();
+
+    _resetTimer?.cancel();
+    if (mounted) {
+      setState(() => _copied = true);
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: _AdvokatPalette.primaryNavy,
+          duration: const Duration(seconds: 2),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Row(
             children: <Widget>[
               const Icon(
-                Icons.groups_rounded,
-                size: 16,
-                color: Color(0xFF1677D2),
+                Icons.check_circle_rounded,
+                color: _AdvokatPalette.successGreen,
+                size: 18,
               ),
-              const SizedBox(width: 7),
-              Text(
-                '$lawyerCount ta advokat topildi',
-                style: const TextStyle(
-                  color: Color(0xFF102B50),
-                  fontSize: 12.6,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  contextTag,
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  widget.copiedMessage,
                   style: const TextStyle(
-                    color: Color(0xFF64748B),
-                    fontSize: 11.4,
-                    fontWeight: FontWeight.w500,
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ],
           ),
         ),
-      ],
+      );
+    }
+
+    _resetTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _copyFullId,
+        borderRadius: BorderRadius.circular(11),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: _copied
+                  ? const Color(0xFFECFDF5)
+                  : _AdvokatPalette.mainBackground,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: _copied
+                    ? _AdvokatPalette.successGreen.withValues(alpha: 0.5)
+                    : _AdvokatPalette.divider,
+              ),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  widget.icon,
+                  size: 16,
+                  color: _copied
+                      ? _AdvokatPalette.successGreen
+                      : _AdvokatPalette.primaryNavy,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _AdvokatPalette.secondaryText,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        widget.displayId,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _AdvokatPalette.primaryText,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.1,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 160),
+                  child: Icon(
+                    _copied ? Icons.check_rounded : Icons.copy_rounded,
+                    key: ValueKey<bool>(_copied),
+                    size: 15,
+                    color: _copied
+                        ? _AdvokatPalette.successGreen
+                        : _AdvokatPalette.primaryBlue,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Premium Personal Lawyer Card with active contract status,
+/// independently copyable Advokat ID & Mijoz ID, case count, and core actions.
+class PersonalLawyerCard extends StatelessWidget {
+  const PersonalLawyerCard({
+    super.key,
+    required this.link,
+    required this.lawyer,
+    required this.onProfileTap,
+    required this.onOpenChat,
+    required this.onStartCall,
+    required this.onOpenCaseFolder,
+    required this.onOpenProgress,
+    this.unreadCount = 0,
+  });
+
+  final AdvocateClientLink link;
+  final LawyerDirectoryProfile lawyer;
+  final VoidCallback onProfileTap;
+  final VoidCallback onOpenChat;
+  final void Function(bool isVideo) onStartCall;
+  final VoidCallback onOpenCaseFolder;
+  final VoidCallback onOpenProgress;
+  final int unreadCount;
+
+  void _showCallOptions(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: _AdvokatPalette.divider,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  lawyer.fullName,
+                  style: const TextStyle(
+                    color: _AdvokatPalette.primaryNavy,
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            onStartCall(false);
+                          },
+                          icon: const Icon(Icons.call_rounded, size: 18),
+                          label: const Text(
+                            'Ovozli aloqa',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _AdvokatPalette.primaryBlue,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            onStartCall(true);
+                          },
+                          icon: const Icon(Icons.videocam_rounded, size: 18),
+                          label: const Text(
+                            'Video aloqa',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _AdvokatPalette.successGreen,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showWorkHistoryOptions(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: _AdvokatPalette.divider,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Ishlar tarixi va hujjatlar',
+                  style: TextStyle(
+                    color: _AdvokatPalette.primaryNavy,
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: const BorderSide(color: _AdvokatPalette.divider),
+                  ),
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: _AdvokatPalette.primaryNavy,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Icon(
+                      CupertinoIcons.folder_fill,
+                      color: Colors.white,
+                      size: 19,
+                    ),
+                  ),
+                  title: const Text(
+                    'Ish jildi (9 modul)',
+                    style: TextStyle(
+                      color: _AdvokatPalette.primaryText,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Hujjatlar, sud jadvali, to‘lovlar va topshiriqlar',
+                    style: TextStyle(
+                      color: _AdvokatPalette.secondaryText,
+                      fontSize: 12,
+                    ),
+                  ),
+                  trailing: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: _AdvokatPalette.secondaryText,
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    onOpenCaseFolder();
+                  },
+                ),
+                const SizedBox(height: 10),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: const BorderSide(color: _AdvokatPalette.divider),
+                  ),
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEAF3FC),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Icon(
+                      Icons.timeline_rounded,
+                      color: _AdvokatPalette.primaryBlue,
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    'Ish jarayoni bosqichlari',
+                    style: TextStyle(
+                      color: _AdvokatPalette.primaryText,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Ishning joriy holati va bajarilgan qadamlar',
+                    style: TextStyle(
+                      color: _AdvokatPalette.secondaryText,
+                      fontSize: 12,
+                    ),
+                  ),
+                  trailing: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: _AdvokatPalette.secondaryText,
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    onOpenProgress();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final advocateDisplayId =
+        ContractLinkRepository.instance.shortDisplayId(link.advocateId);
+    final clientDisplayId =
+        ContractLinkRepository.instance.shortDisplayId(link.clientId);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: _AdvokatPalette.successGreen.withValues(alpha: 0.42),
+          width: 1.25,
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x0D15345B),
+            blurRadius: 18,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Icon(
+                Icons.verified_user_rounded,
+                size: 16,
+                color: _AdvokatPalette.successGreen,
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'SHAXSIY ADVOKATINGIZ',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _AdvokatPalette.successGreen,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      Icons.circle,
+                      size: 7,
+                      color: _AdvokatPalette.successGreen,
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      'Faol',
+                      style: TextStyle(
+                        color: _AdvokatPalette.successGreen,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          InkWell(
+            onTap: onProfileTap,
+            borderRadius: BorderRadius.circular(14),
+            child: Row(
+              children: <Widget>[
+                _LawyerAvatarPortrait(
+                  initials: lawyer.initials,
+                  avatarBase64: lawyer.avatarBase64,
+                  avatarUrl: lawyer.avatarUrl,
+                  isOnline: lawyer.isOnline,
+                  size: 56,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              lawyer.fullName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: _AdvokatPalette.primaryNavy,
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                          if (lawyer.isVerifiedPartner) ...<Widget>[
+                            const SizedBox(width: 5),
+                            const Icon(
+                              Icons.verified_rounded,
+                              size: 17,
+                              color: _AdvokatPalette.primaryBlue,
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Rasmiy shartnoma asosida • ${lawyer.wonCasesCount > 0 ? "${lawyer.wonCasesCount} ta ish" : "9 ta modul"}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _AdvokatPalette.secondaryText,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: _AdvokatPalette.secondaryText,
+                  size: 22,
+                ),
+              ],
+            ),
+          ),
+
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: _AdvokatPalette.divider),
+          ),
+
+          // Independently Copyable Advokat ID & Mijoz ID
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: CopyableIdWidget(
+                  label: 'Advokat ID',
+                  fullId: link.advocateId,
+                  displayId: advocateDisplayId,
+                  copiedMessage: 'Advokat ID nusxalandi',
+                  icon: Icons.description_outlined,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: CopyableIdWidget(
+                  label: 'Mijoz ID',
+                  fullId: link.clientId,
+                  displayId: clientDisplayId,
+                  copiedMessage: 'Mijoz ID nusxalandi',
+                  icon: Icons.badge_outlined,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: <Widget>[
+                    SizedBox(
+                      height: 44,
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: onOpenChat,
+                        icon: const Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          size: 16,
+                        ),
+                        label: const Text(
+                          'Chat',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _AdvokatPalette.primaryBlue,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (unreadCount > 0)
+                      Positioned(
+                        top: -7,
+                        right: -5,
+                        child: IgnorePointer(
+                          child: UnreadCountBadge(
+                            count: unreadCount,
+                            borderColor: _AdvokatPalette.cardBackground,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showCallOptions(context),
+                    icon: const Icon(
+                      Icons.call_outlined,
+                      size: 16,
+                      color: _AdvokatPalette.primaryNavy,
+                    ),
+                    label: const Text(
+                      'Qo‘ng‘iroq',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _AdvokatPalette.primaryNavy,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: _AdvokatPalette.divider),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showWorkHistoryOptions(context),
+                    icon: const Icon(
+                      Icons.folder_outlined,
+                      size: 16,
+                      color: _AdvokatPalette.primaryNavy,
+                    ),
+                    label: const Text(
+                      'Ishlar tarixi',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _AdvokatPalette.primaryNavy,
+                        fontSize: 12.8,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: _AdvokatPalette.divider),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class FilterChipWidget extends StatelessWidget {
+  const FilterChipWidget({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected
+                ? _AdvokatPalette.primaryBlue
+                : _AdvokatPalette.cardBackground,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected
+                  ? _AdvokatPalette.primaryBlue
+                  : _AdvokatPalette.divider,
+            ),
+            boxShadow: selected
+                ? const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0x261976D2),
+                      blurRadius: 10,
+                      offset: Offset(0, 4),
+                    ),
+                  ]
+                : const <BoxShadow>[],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (icon != null) ...<Widget>[
+                Icon(
+                  icon,
+                  size: 15,
+                  color: selected
+                      ? Colors.white
+                      : _AdvokatPalette.primaryNavy,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: selected
+                      ? Colors.white
+                      : _AdvokatPalette.primaryText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+typedef _SortTabPill = FilterChipWidget;
+
+class _DirectoryStatusCard extends StatelessWidget {
+  const _DirectoryStatusCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _AdvokatPalette.divider),
+      ),
+      child: Column(
+        children: <Widget>[
+          Container(
+            width: 52,
+            height: 52,
+            decoration: const BoxDecoration(
+              color: Color(0xFFEAF3FC),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              icon,
+              color: _AdvokatPalette.primaryBlue,
+              size: 25,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: _AdvokatPalette.primaryNavy,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: _AdvokatPalette.secondaryText,
+              fontSize: 13,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 44,
+            child: ElevatedButton.icon(
+              onPressed: onAction,
+              icon: const Icon(Icons.refresh_rounded, size: 17),
+              label: Text(
+                actionLabel,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _AdvokatPalette.primaryBlue,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -5004,9 +7267,9 @@ class _LawyerSkeletonCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFE3ECF6)),
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _AdvokatPalette.divider),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -5017,7 +7280,7 @@ class _LawyerSkeletonCard extends StatelessWidget {
                 width: 58,
                 height: 58,
                 decoration: const BoxDecoration(
-                  color: Color(0xFFEBF2FA),
+                  color: Color(0xFFEAF0F7),
                   shape: BoxShape.circle,
                 ),
               ),
@@ -5028,16 +7291,16 @@ class _LawyerSkeletonCard extends StatelessWidget {
                   children: <Widget>[
                     Container(
                       height: 14,
-                      width: 130,
+                      width: 140,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFEBF2FA),
+                        color: const Color(0xFFEAF0F7),
                         borderRadius: BorderRadius.circular(7),
                       ),
                     ),
                     const SizedBox(height: 8),
                     Container(
                       height: 11,
-                      width: 100,
+                      width: 105,
                       decoration: BoxDecoration(
                         color: const Color(0xFFF1F5FA),
                         borderRadius: BorderRadius.circular(6),
@@ -5062,90 +7325,26 @@ class _LawyerSkeletonCard extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 child: Container(
-                  height: 42,
+                  height: 44,
                   decoration: BoxDecoration(
                     color: const Color(0xFFF1F5FA),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Container(
-                  height: 42,
+                  height: 44,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEBF2FA),
-                    borderRadius: BorderRadius.circular(14),
+                    color: const Color(0xFFEAF0F7),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               ),
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SortTabPill extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final IconData? icon;
-
-  const _SortTabPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9.5),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xFF1677D2) : Colors.white,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected
-                ? const Color(0xFF1677D2)
-                : const Color(0xFFDCE6F2),
-          ),
-          boxShadow: selected
-              ? const <BoxShadow>[
-                  BoxShadow(
-                    color: Color(0x221677D2),
-                    blurRadius: 10,
-                    offset: Offset(0, 4),
-                  ),
-                ]
-              : const <BoxShadow>[],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            if (icon != null) ...<Widget>[
-              Icon(
-                icon,
-                size: 15,
-                color: selected ? Colors.white : const Color(0xFF64748B),
-              ),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.6,
-                fontWeight: FontWeight.w700,
-                color: selected ? Colors.white : const Color(0xFF102B50),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -5635,24 +7834,27 @@ class _PinnedAdvocateBannerCard extends StatelessWidget {
   }
 }
 
-class _AdvocateDirectoryCard extends StatefulWidget {
-  final LawyerDirectoryProfile lawyer;
-  final bool isPinnedContract;
-  final VoidCallback onProfileTap;
-  final VoidCallback onMessageTap;
-
-  const _AdvocateDirectoryCard({
+class LawyerProfileCard extends StatefulWidget {
+  const LawyerProfileCard({
+    super.key,
     required this.lawyer,
     required this.isPinnedContract,
     required this.onProfileTap,
     required this.onMessageTap,
+    this.unreadCount = 0,
   });
 
+  final LawyerDirectoryProfile lawyer;
+  final bool isPinnedContract;
+  final VoidCallback onProfileTap;
+  final VoidCallback onMessageTap;
+  final int unreadCount;
+
   @override
-  State<_AdvocateDirectoryCard> createState() => _AdvocateDirectoryCardState();
+  State<LawyerProfileCard> createState() => _LawyerProfileCardState();
 }
 
-class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
+class _LawyerProfileCardState extends State<LawyerProfileCard> {
   bool _bioExpanded = false;
 
   @override
@@ -5661,29 +7863,25 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
     final cleanSpec = lawyer.specialization.trim();
     final cleanRegion = lawyer.region.trim();
     final cleanLicense = lawyer.licenseNumber.trim();
-    final cleanPhone =
-        lawyer.phone.trim().isNotEmpty && lawyer.phone.trim() != '+998'
-            ? lawyer.phone.trim()
-            : '';
     final cleanBio = lawyer.bio.trim();
     final showExpandBio = cleanBio.length > 105;
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: widget.isPinnedContract
-              ? const Color(0xFF1677D2).withValues(alpha: 0.45)
-              : const Color(0xFFE3ECF6),
+              ? _AdvokatPalette.primaryBlue.withValues(alpha: 0.45)
+              : _AdvokatPalette.divider,
           width: widget.isPinnedContract ? 1.3 : 1.0,
         ),
         boxShadow: const <BoxShadow>[
           BoxShadow(
-            color: Color(0x0A102B50),
-            blurRadius: 18,
-            offset: Offset(0, 6),
+            color: Color(0x0A15345B),
+            blurRadius: 16,
+            offset: Offset(0, 5),
           ),
         ],
       ),
@@ -5715,7 +7913,7 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
                             style: const TextStyle(
                               fontSize: 16.5,
                               fontWeight: FontWeight.w800,
-                              color: Color(0xFF102B50),
+                              color: _AdvokatPalette.primaryText,
                               letterSpacing: -0.2,
                             ),
                           ),
@@ -5725,7 +7923,7 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
                           const Icon(
                             Icons.verified_rounded,
                             size: 17,
-                            color: Color(0xFF1677D2),
+                            color: _AdvokatPalette.primaryBlue,
                           ),
                         ],
                       ],
@@ -5735,9 +7933,9 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
                       Row(
                         children: <Widget>[
                           const Icon(
-                            Icons.work_outline_rounded,
-                            size: 13.5,
-                            color: Color(0xFF1677D2),
+                            Icons.folder_outlined,
+                            size: 14,
+                            color: _AdvokatPalette.primaryBlue,
                           ),
                           const SizedBox(width: 5),
                           Expanded(
@@ -5746,9 +7944,9 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 12.6,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF102B50),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: _AdvokatPalette.primaryText,
                               ),
                             ),
                           ),
@@ -5757,13 +7955,13 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
                     ],
                     if (cleanRegion.isNotEmpty ||
                         lawyer.experienceYears > 0) ...<Widget>[
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Row(
                         children: <Widget>[
                           const Icon(
                             Icons.location_on_outlined,
                             size: 13.5,
-                            color: Color(0xFF64748B),
+                            color: _AdvokatPalette.secondaryText,
                           ),
                           const SizedBox(width: 4),
                           Expanded(
@@ -5772,13 +7970,13 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
                                 if (cleanRegion.isNotEmpty) cleanRegion,
                                 if (lawyer.experienceYears > 0)
                                   '${lawyer.experienceYears} yil tajriba',
-                              ].join(' • '),
+                              ].join('  •  '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 12,
+                                fontSize: 12.2,
                                 fontWeight: FontWeight.w500,
-                                color: Color(0xFF64748B),
+                                color: _AdvokatPalette.secondaryText,
                               ),
                             ),
                           ),
@@ -5789,24 +7987,24 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
                 ),
               ),
               const SizedBox(width: 8),
-              _LawyerRatingBadge(
+              RatingWidget(
                 rating: lawyer.rating,
                 feedbackCount: lawyer.feedbackCount,
               ),
             ],
           ),
           if (cleanBio.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 12),
+            const SizedBox(height: 11),
             Text(
               cleanBio,
               maxLines: _bioExpanded ? null : 3,
               overflow: _bioExpanded
                   ? TextOverflow.visible
                   : TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13,
+              style: TextStyle(
+                fontSize: 13.5,
                 fontWeight: FontWeight.w400,
-                color: Color(0xFF334155),
+                color: _AdvokatPalette.primaryText.withValues(alpha: 0.86),
                 height: 1.45,
               ),
             ),
@@ -5823,7 +8021,7 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
                         style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFF1677D2),
+                          color: _AdvokatPalette.primaryBlue,
                         ),
                       ),
                       const SizedBox(width: 2),
@@ -5832,60 +8030,45 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
                             ? Icons.keyboard_arrow_up_rounded
                             : Icons.keyboard_arrow_down_rounded,
                         size: 16,
-                        color: const Color(0xFF1677D2),
+                        color: _AdvokatPalette.primaryBlue,
                       ),
                     ],
                   ),
                 ),
               ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 11),
           Wrap(
-            spacing: 7,
-            runSpacing: 7,
+            spacing: 8,
+            runSpacing: 6,
             children: <Widget>[
-              if (cleanSpec.isNotEmpty)
-                _LawyerMetaTag(
-                  icon: Icons.balance_rounded,
-                  label: cleanSpec,
-                  bgColor: const Color(0xFFEAF3FC),
-                  fgColor: const Color(0xFF102B50),
-                  iconColor: const Color(0xFF1677D2),
-                ),
+              _LawyerMetaTag(
+                dotColor: lawyer.isOnline
+                    ? _AdvokatPalette.successGreen
+                    : _AdvokatPalette.secondaryText,
+                label: lawyer.isOnline ? 'Onlayn' : 'Oflayn',
+                bgColor: lawyer.isOnline
+                    ? const Color(0xFFECFDF5)
+                    : _AdvokatPalette.mainBackground,
+                fgColor: lawyer.isOnline
+                    ? _AdvokatPalette.successGreen
+                    : _AdvokatPalette.secondaryText,
+              ),
               if (cleanLicense.isNotEmpty)
                 _LawyerMetaTag(
                   icon: Icons.badge_outlined,
                   label: cleanLicense,
-                  bgColor: const Color(0xFFF3F6FA),
-                  fgColor: const Color(0xFF102B50),
-                  iconColor: const Color(0xFF64748B),
+                  bgColor: _AdvokatPalette.mainBackground,
+                  fgColor: _AdvokatPalette.primaryText,
+                  iconColor: _AdvokatPalette.secondaryText,
                 ),
-              if (cleanPhone.isNotEmpty)
-                _LawyerMetaTag(
-                  icon: Icons.phone_outlined,
-                  label: cleanPhone,
-                  bgColor: const Color(0xFFF3F6FA),
-                  fgColor: const Color(0xFF102B50),
-                  iconColor: const Color(0xFF64748B),
-                ),
-              _LawyerMetaTag(
-                dotColor: lawyer.isOnline
-                    ? const Color(0xFF16A36A)
-                    : const Color(0xFF94A3B8),
-                label: lawyer.isOnline ? 'Onlayn' : 'Oflayn',
-                bgColor: lawyer.isOnline
-                    ? const Color(0xFFE8F8F0)
-                    : const Color(0xFFF1F5F9),
-                fgColor: lawyer.isOnline
-                    ? const Color(0xFF117A50)
-                    : const Color(0xFF64748B),
-              ),
             ],
           ),
           const SizedBox(height: 14),
           _LawyerActionButtons(
             onProfileTap: widget.onProfileTap,
             onMessageTap: widget.onMessageTap,
+            unreadCount: widget.unreadCount,
           ),
         ],
       ),
@@ -5893,8 +8076,9 @@ class _AdvocateDirectoryCardState extends State<_AdvocateDirectoryCard> {
   }
 }
 
-class _LawyerRatingBadge extends StatelessWidget {
-  const _LawyerRatingBadge({
+class RatingWidget extends StatelessWidget {
+  const RatingWidget({
+    super.key,
     required this.rating,
     required this.feedbackCount,
   });
@@ -5907,9 +8091,9 @@ class _LawyerRatingBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFFF7FAFE),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE6EEF8)),
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _AdvokatPalette.divider),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -5926,9 +8110,9 @@ class _LawyerRatingBadge extends StatelessWidget {
               Text(
                 feedbackCount > 0 ? rating.toStringAsFixed(2) : 'Yangi',
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF102B50),
+                  color: _AdvokatPalette.primaryNavy,
                 ),
               ),
             ],
@@ -5936,11 +8120,11 @@ class _LawyerRatingBadge extends StatelessWidget {
           if (feedbackCount > 0) ...<Widget>[
             const SizedBox(height: 1),
             Text(
-              '($feedbackCount izoh)',
+              '($feedbackCount ta baho)',
               style: const TextStyle(
                 fontSize: 10.5,
                 fontWeight: FontWeight.w500,
-                color: Color(0xFF64748B),
+                color: _AdvokatPalette.secondaryText,
               ),
             ),
           ],
@@ -5970,7 +8154,7 @@ class _LawyerMetaTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(999),
@@ -5998,7 +8182,7 @@ class _LawyerMetaTag extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11.4,
+                fontSize: 11.8,
                 fontWeight: FontWeight.w600,
                 color: fgColor,
               ),
@@ -6014,10 +8198,12 @@ class _LawyerActionButtons extends StatelessWidget {
   const _LawyerActionButtons({
     required this.onProfileTap,
     required this.onMessageTap,
+    this.unreadCount = 0,
   });
 
   final VoidCallback onProfileTap;
   final VoidCallback onMessageTap;
+  final int unreadCount;
 
   @override
   Widget build(BuildContext context) {
@@ -6031,21 +8217,24 @@ class _LawyerActionButtons extends StatelessWidget {
               icon: const Icon(
                 Icons.person_outline_rounded,
                 size: 18,
-                color: Color(0xFF1677D2),
+                color: _AdvokatPalette.primaryBlue,
               ),
               label: const Text(
                 'Profil',
                 style: TextStyle(
-                  fontSize: 13.8,
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF1677D2),
+                  color: _AdvokatPalette.primaryBlue,
                 ),
               ),
               style: OutlinedButton.styleFrom(
                 backgroundColor: Colors.white,
-                side: const BorderSide(color: Color(0xFF1677D2), width: 1.2),
+                side: const BorderSide(
+                  color: _AdvokatPalette.primaryBlue,
+                  width: 1.2,
+                ),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
@@ -6053,33 +8242,50 @@ class _LawyerActionButtons extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         Expanded(
-          child: SizedBox(
-            height: 44,
-            child: ElevatedButton.icon(
-              onPressed: onMessageTap,
-              icon: const Icon(
-                Icons.chat_bubble_outline_rounded,
-                size: 17,
-                color: Colors.white,
-              ),
-              label: const Text(
-                'Xabar',
-                style: TextStyle(
-                  fontSize: 13.8,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              SizedBox(
+                height: 44,
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: onMessageTap,
+                  icon: const Icon(
+                    Icons.chat_bubble_outline_rounded,
+                    size: 17,
+                    color: Colors.white,
+                  ),
+                  label: const Text(
+                    'Xabar',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _AdvokatPalette.primaryBlue,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shadowColor: Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
                 ),
               ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1677D2),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shadowColor: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+              if (unreadCount > 0)
+                Positioned(
+                  top: -7,
+                  right: -5,
+                  child: IgnorePointer(
+                    child: UnreadCountBadge(
+                      count: unreadCount,
+                      borderColor: _AdvokatPalette.cardBackground,
+                    ),
+                  ),
                 ),
-              ),
-            ),
+            ],
           ),
         ),
       ],
@@ -7902,8 +10108,8 @@ class _ChatMessageItem {
           ? null
           : _YanE2eeCryptoEngine.encrypt(rawMediaMeta, roomKey),
       'is_seen': isSeen,
-      'sent_at': sentAt.toIso8601String(),
-      'seen_at': seenAt?.toIso8601String(),
+      'sent_at': sentAt.toUtc().toIso8601String(),
+      'seen_at': seenAt?.toUtc().toIso8601String(),
     };
   }
 
@@ -7963,8 +10169,8 @@ class _ChatMessageItem {
           ? null
           : await _YanE2eeCryptoEngine.encryptAsync(rawMediaMeta, roomKey),
       'is_seen': isSeen,
-      'sent_at': sentAt.toIso8601String(),
-      'seen_at': seenAt?.toIso8601String(),
+      'sent_at': sentAt.toUtc().toIso8601String(),
+      'seen_at': seenAt?.toUtc().toIso8601String(),
     };
   }
 
@@ -8407,7 +10613,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
 
   bool _isMyAppInForeground = true;
   bool _isPeerOnline = false;
-  DateTime _peerLastSeen = DateTime.now();
+  DateTime? _peerLastSeen;
   DateTime? _lastPeerRealtimePingAt;
   bool _isSyncingHistory = true;
   bool _isPollingProfiles = false;
@@ -8425,6 +10631,10 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
         ? widget.lawyer.id.trim()
         : 'peer_${widget.lawyer.fullName.toLowerCase().replaceAll(RegExp(r'\s+'), '_')}';
     _roomKey = _YanE2eeCryptoEngine.buildCanonicalRoomKey(_myUserId, _peerUserId);
+    YanUnreadChatTracker.instance.setActiveChatPeer(_peerUserId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      YanUnreadChatTracker.instance.markSenderAsRead(_peerUserId);
+    });
 
     _initRealtimeZeroLagChannel();
     _bootstrapE2eeV2AndLoadHistory();
@@ -8467,6 +10677,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
 
   @override
   void dispose() {
+    YanUnreadChatTracker.instance.setActiveChatPeer(null);
     _uiCountdownTicker?.cancel();
     _offlinePollAndHeartbeatTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -8488,9 +10699,12 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
       _broadcastMyPresence(isOnline: inApp, requestAck: inApp);
       _syncMyRoomStateToProfileEnvelope(isOnline: inApp);
       if (inApp) {
+        YanUnreadChatTracker.instance.setActiveChatPeer(_peerUserId);
         _requestPeerHistorySync();
         _syncOfflineMessagesFromProfilesEnvelopes();
         _markAllIncomingAsSeen();
+      } else {
+        YanUnreadChatTracker.instance.setActiveChatPeer(null);
       }
     }
   }
@@ -8498,12 +10712,8 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
   bool _isE2eeV2Active = false;
 
   Future<void> _bootstrapE2eeV2AndLoadHistory() async {
-    final st = await E2eeService.instance.ensureInitialized();
+    await E2eeService.instance.ensureInitialized();
     if (!mounted) return;
-    if (st == E2eeBootstrapStatus.needsPinRestore) {
-      await showE2eePinRestoreSheet(context);
-      if (!mounted) return;
-    }
     final ready = await E2eeService.instance.prepareRoomKey(
       _roomKey,
       _peerUserId,
@@ -8937,7 +11147,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
           final envOnline = env['is_online'] == true;
           if (envLastSeen != null) {
             final isRecent =
-                DateTime.now().difference(envLastSeen).inSeconds <= 12;
+                DateTime.now().difference(envLastSeen).inSeconds <= 75;
             if (mounted && (_lastPeerRealtimePingAt == null)) {
               setState(() {
                 _isPeerOnline = envOnline && isRecent;
@@ -9155,6 +11365,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
       _sendSeenReceipt(unseenIncomingIds);
       _saveLocalEncryptedCache();
     }
+    YanUnreadChatTracker.instance.markSenderAsRead(_peerUserId);
   }
 
   Future<void> _sendSeenReceipt(List<String> messageIds) async {
@@ -12339,16 +14550,18 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     Future<void>.delayed(const Duration(milliseconds: 400), reasonCtrl.dispose);
     if (reason == null || reason.isEmpty) return;
 
-    await ContractLinkRepository.instance.rejectInvitation(
+    final err = await ContractLinkRepository.instance.rejectInvitation(
       inv: inv,
       reason: reason,
     );
     if (mounted) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Shartnoma taklifi rad etildi va sababi yuborildi.'),
-          backgroundColor: Color(0xFFE11D48),
+        SnackBar(
+          content: Text(
+            err ?? 'Shartnoma taklifi rad etildi va sababi yuborildi.',
+          ),
+          backgroundColor: const Color(0xFFE11D48),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -12716,16 +14929,19 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                       child: ElevatedButton(
                         onPressed: () async {
                           HapticFeedback.mediumImpact();
-                          await ContractLinkRepository.instance
+                          final err = await ContractLinkRepository.instance
                               .acceptInvitation(inv);
                           if (mounted) {
                             setState(() {});
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
+                              SnackBar(
                                 content: Text(
-                                  'Shartnoma tasdiqlandi! Endi qo‘ng‘iroqlar faol.',
+                                  err ??
+                                      'Shartnoma tasdiqlandi! Endi qo‘ng‘iroqlar faol.',
                                 ),
-                                backgroundColor: Color(0xFF10B981),
+                                backgroundColor: err != null
+                                    ? const Color(0xFFE11D48)
+                                    : const Color(0xFF10B981),
                                 behavior: SnackBarBehavior.floating,
                               ),
                             );
@@ -12949,13 +15165,59 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     );
   }
 
+  static const List<String> _uzShortMonths = <String>[
+    'yan',
+    'fev',
+    'mar',
+    'apr',
+    'may',
+    'iyn',
+    'iyl',
+    'avg',
+    'sen',
+    'okt',
+    'noy',
+    'dek',
+  ];
+
   String get _peerPresenceSubtitle {
     if (_isPeerOnline && _isMyAppInForeground) {
       return 'Onlayn';
     }
-    final h = _peerLastSeen.hour.toString().padLeft(2, '0');
-    final m = _peerLastSeen.minute.toString().padLeft(2, '0');
-    return 'Oxirgi faollik: $h:$m';
+    final rawSeen = _peerLastSeen;
+    if (rawSeen == null) {
+      return 'Oflayn';
+    }
+    final seen = rawSeen.toLocal();
+    final now = DateTime.now();
+    final diff = now.difference(seen);
+
+    if (!diff.isNegative && diff.inSeconds < 60) {
+      return 'Hozirgina onlayn edi';
+    }
+    if (!diff.isNegative && diff.inMinutes < 60) {
+      return '${diff.inMinutes} daq oldin';
+    }
+
+    final hh = seen.hour.toString().padLeft(2, '0');
+    final mm = seen.minute.toString().padLeft(2, '0');
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final seenDay = DateTime(seen.year, seen.month, seen.day);
+    final dayDiff = todayStart.difference(seenDay).inDays;
+
+    if (dayDiff == 0) {
+      return 'Bugun, $hh:$mm';
+    }
+    if (dayDiff == 1) {
+      return 'Kecha, $hh:$mm';
+    }
+    if (seen.year == now.year) {
+      final monthLabel = _uzShortMonths[(seen.month - 1).clamp(0, 11)];
+      return '${seen.day} $monthLabel, $hh:$mm';
+    }
+    final dd = seen.day.toString().padLeft(2, '0');
+    final mo = seen.month.toString().padLeft(2, '0');
+    return '$dd.$mo.${seen.year}';
   }
 
   /// Renders the `#ariza` card controls:
@@ -13552,7 +15814,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
       children: <Widget>[
         // Top Header
         Container(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
           decoration: const BoxDecoration(
             color: YanColors.white,
             border: Border(bottom: BorderSide(color: Color(0xFFE5EFFA))),
@@ -13563,20 +15825,20 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                 GestureDetector(
                   onTap: () => Navigator.of(context).pop(),
                   child: Container(
-                    width: 38,
-                    height: 38,
+                    width: 36,
+                    height: 36,
                     decoration: const BoxDecoration(
                       shape: BoxShape.circle,
                       color: YanColors.lightBlue,
                     ),
                     child: const Icon(
                       Icons.arrow_back_rounded,
-                      size: 19,
+                      size: 18,
                       color: YanColors.primaryNavy,
                     ),
                   ),
                 ),
-                const SizedBox(width: 9),
+                const SizedBox(width: 8),
               ],
               Expanded(
                 child: GestureDetector(
@@ -13589,33 +15851,35 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                         avatarBase64: widget.lawyer.avatarBase64,
                         avatarUrl: widget.lawyer.avatarUrl,
                         isOnline: _isPeerOnline && _isMyAppInForeground,
-                        size: 42,
+                        size: 40,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
                             Row(
                               children: <Widget>[
                                 Flexible(
                                   child: Text(
                                     widget.lawyer.fullName,
+                                    maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 15,
+                                      fontSize: 14.5,
                                       fontWeight: FontWeight.w800,
                                       color: YanColors.primaryNavy,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 3),
                                 const Icon(
                                   Icons.verified_rounded,
-                                  size: 15,
+                                  size: 14,
                                   color: YanColors.primaryBlue,
                                 ),
-                                const SizedBox(width: 5),
+                                const SizedBox(width: 4),
                                 GestureDetector(
                                   onTap: () => showE2eeSafetySheet(
                                     context,
@@ -13625,7 +15889,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                                   ),
                                   child: Icon(
                                     CupertinoIcons.lock_shield_fill,
-                                    size: 15,
+                                    size: 14,
                                     color: _isE2eeV2Active
                                         ? YanColors.successGreen
                                         : const Color(0xFFD97706),
@@ -13634,16 +15898,20 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                               ],
                             ),
                             const SizedBox(height: 2),
-                            Text(
-                              _peerPresenceSubtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: (_isPeerOnline && _isMyAppInForeground)
-                                    ? YanColors.successGreen
-                                    : YanColors.mutedText,
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                _peerPresenceSubtitle,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: (_isPeerOnline && _isMyAppInForeground)
+                                      ? YanColors.successGreen
+                                      : YanColors.mutedText,
+                                ),
                               ),
                             ),
                           ],
@@ -13662,7 +15930,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                     _peerUserId,
                   );
                   if (linked) {
-                    final isAdv = widget.profile.role == UserRole.advokat;
+                    final isAdv = widget.profile.roleType == UserRole.advokat;
                     final advId = isAdv ? _myUserId : _peerUserId;
                     final cliId = isAdv ? _peerUserId : _myUserId;
                     return Row(
@@ -13682,8 +15950,8 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                             );
                           },
                           child: Container(
-                            width: 39,
-                            height: 39,
+                            width: 36,
+                            height: 36,
                             decoration: BoxDecoration(
                               color: YanColors.lightBlue,
                               shape: BoxShape.circle,
@@ -13691,18 +15959,18 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                             ),
                             child: const Icon(
                               Icons.timeline_rounded,
-                              size: 19,
+                              size: 18,
                               color: YanColors.primaryBlue,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 5),
                         GestureDetector(
                           onTap: () => _startE2eeCall(isVideo: false),
                           onLongPress: _openCallOptionsSheet,
                           child: Container(
-                            width: 39,
-                            height: 39,
+                            width: 36,
+                            height: 36,
                             decoration: BoxDecoration(
                               color: YanColors.lightBlue,
                               shape: BoxShape.circle,
@@ -13710,24 +15978,24 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                             ),
                             child: const Icon(
                               Icons.call_rounded,
-                              size: 19,
+                              size: 18,
                               color: YanColors.primaryBlue,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 5),
                         GestureDetector(
                           onTap: () => _startE2eeCall(isVideo: true),
                           child: Container(
-                            width: 39,
-                            height: 39,
+                            width: 36,
+                            height: 36,
                             decoration: const BoxDecoration(
                               color: YanColors.primaryBlue,
                               shape: BoxShape.circle,
                             ),
                             child: const Icon(
                               Icons.videocam_rounded,
-                              size: 19,
+                              size: 18,
                               color: Colors.white,
                             ),
                           ),
@@ -13882,54 +16150,6 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                     ),
                   ),
                 ],
-              ),
-            );
-          },
-        ),
-
-        // E2EEv2 6-Digit Recovery PIN Setup Banner (disappears automatically once backed up)
-        ValueListenableBuilder<E2eeBootstrapStatus>(
-          valueListenable: E2eeService.instance.status,
-          builder: (context, e2eeStatus, _) {
-            if (e2eeStatus != E2eeBootstrapStatus.readyNeedsPinSetup) {
-              return const SizedBox.shrink();
-            }
-            return GestureDetector(
-              onTap: () => showE2eePinSetupSheet(context),
-              child: Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFFDE68A)),
-                ),
-                child: const Row(
-                  children: <Widget>[
-                    Icon(
-                      CupertinoIcons.lock_shield_fill,
-                      size: 16,
-                      color: Color(0xFFD97706),
-                    ),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Shifrlangan yozishmalar uchun 6 raqamli tiklash PIN-kodini o‘rnating',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF92400E),
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      CupertinoIcons.chevron_right,
-                      size: 14,
-                      color: Color(0xFFD97706),
-                    ),
-                  ],
-                ),
               ),
             );
           },
@@ -14362,9 +16582,12 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
       return content;
     }
 
-    return Scaffold(
-      backgroundColor: YanColors.background,
-      body: SafeArea(child: content),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: YanColors.white,
+        body: SafeArea(child: content),
+      ),
     );
   }
 }
@@ -17938,132 +20161,405 @@ class _AdvokatHomeRoleView extends StatelessWidget {
   }
 }
 
-class _AdvokatContractsRoleView extends StatelessWidget {
+class _AdvokatContractsRoleView extends StatefulWidget {
   final UserProfileData profile;
 
   const _AdvokatContractsRoleView({super.key, required this.profile});
 
   @override
+  State<_AdvokatContractsRoleView> createState() =>
+      _AdvokatContractsRoleViewState();
+}
+
+class _AdvokatContractsRoleViewState extends State<_AdvokatContractsRoleView> {
+  final Map<String, LawyerDirectoryProfile> _peerProfiles =
+      <String, LawyerDirectoryProfile>{};
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  bool _isFetchingPeers = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ContractLinkRepository.instance.links.addListener(_onLinksChanged);
+    _fetchLinkedPeerProfiles();
+  }
+
+  @override
+  void dispose() {
+    ContractLinkRepository.instance.links.removeListener(_onLinksChanged);
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onLinksChanged() {
+    _fetchLinkedPeerProfiles();
+  }
+
+  Future<void> _refreshAll() async {
+    await ContractLinkRepository.instance.refreshAll();
+    await _fetchLinkedPeerProfiles(force: true);
+  }
+
+  Future<void> _fetchLinkedPeerProfiles({bool force = false}) async {
+    if (_isFetchingPeers && !force) return;
+    final authId = Supabase.instance.client.auth.currentUser?.id ?? '';
+    final profileId = widget.profile.clientId;
+    final effectiveAdvId = authId.isNotEmpty ? authId : profileId;
+    if (effectiveAdvId.isEmpty) return;
+
+    final myLinks = ContractLinkRepository.instance.links.value.where((l) {
+      if (!l.isActive) return false;
+      return YanRoleDataCatalog.isSameParticipant(l.advocateId, effectiveAdvId);
+    });
+
+    final idsToFetch = <String>{};
+    for (final link in myLinks) {
+      final cid = link.clientId.trim();
+      if (cid.isEmpty) continue;
+      if (force || !_peerProfiles.containsKey(cid.toLowerCase())) {
+        idsToFetch.add(cid);
+      }
+    }
+    if (idsToFetch.isEmpty) return;
+
+    _isFetchingPeers = true;
+    try {
+      final rows = await Supabase.instance.client
+          .from('profiles')
+          .select()
+          .inFilter('id', idsToFetch.toList(growable: false));
+
+      final updated = <String, LawyerDirectoryProfile>{};
+      for (final item in rows) {
+        final map = Map<String, dynamic>.from(item as Map);
+        final id = (map['id']?.toString() ?? '').trim();
+        if (id.isEmpty) continue;
+        final fullName = (map['full_name']?.toString() ?? '').trim();
+        String clientAvatarB64 =
+            (map['avatar_base64']?.toString() ?? '').trim();
+        String clientAvatarUrl = (map['avatar_url']?.toString() ?? '').trim();
+        bool clientIsOnline = false;
+        final pubKey = map['public_key']?.toString();
+        if (pubKey != null &&
+            pubKey.contains(_YanE2eeCryptoEngine._envelopeSeparator)) {
+          final cEnv = _YanE2eeCryptoEngine.decodeProfileEnvelope(pubKey);
+          final cOnlineFlag = cEnv['is_online'] == true;
+          final cLastSeen =
+              DateTime.tryParse(cEnv['last_seen']?.toString() ?? '')?.toUtc();
+          if (cOnlineFlag &&
+              cLastSeen != null &&
+              DateTime.now().toUtc().difference(cLastSeen).inSeconds.abs() <=
+                  90) {
+            clientIsOnline = true;
+          }
+          final cMeta = cEnv['advocate_profile'];
+          if (cMeta is Map) {
+            final ab = (cMeta['avatar_base64']?.toString() ?? '').trim();
+            if (ab.isNotEmpty) clientAvatarB64 = ab;
+            final au = (cMeta['avatar_url']?.toString() ?? '').trim();
+            if (au.isNotEmpty) clientAvatarUrl = au;
+          }
+        }
+        updated[id.toLowerCase()] = LawyerDirectoryProfile(
+          id: id,
+          fullName: fullName.isEmpty ? 'Rasmiy Mijoz' : fullName,
+          avatarBase64: clientAvatarB64,
+          avatarUrl: clientAvatarUrl,
+          title: 'Shartnomali Mijoz',
+          region: map['region']?.toString() ?? 'O‘zbekiston',
+          specialization: 'Tasdiqlangan shartnoma',
+          experienceYears: 1,
+          rating: 5.0,
+          feedbackCount: 1,
+          wonCasesCount: 0,
+          consultationPriceUzs: 0,
+          contractMonthlyNote: 'Shartnoma faol',
+          licenseNumber: 'FAOL',
+          phone: map['phone']?.toString() ?? '+998',
+          assistantName: '-',
+          assistantRole: '',
+          assistantPhone: '',
+          bio: 'Siz bilan rasmiy shartnoma orqali bog‘langan mijoz.',
+          feedbacks: const <LawyerFeedbackItem>[],
+          isVerifiedPartner: true,
+          isOnline: clientIsOnline,
+        );
+      }
+
+      if (mounted && updated.isNotEmpty) {
+        setState(() {
+          _peerProfiles.addAll(updated);
+        });
+      }
+    } catch (_) {
+    } finally {
+      _isFetchingPeers = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final topPad = MediaQuery.paddingOf(context).top;
+
     return ValueListenableBuilder<List<AdvocateClientLink>>(
       valueListenable: ContractLinkRepository.instance.links,
       builder: (context, allLinks, _) {
         final authId = Supabase.instance.client.auth.currentUser?.id ?? '';
-        final profileId = profile.clientId;
-        final myNameNorm = profile.displayName.trim().toLowerCase();
-        final myLinks = allLinks.where((l) {
-          if (!l.isActive) return false;
-          return (authId.isNotEmpty &&
-                  YanRoleDataCatalog.isSameParticipant(l.advocateId, authId)) ||
-              (profileId.isNotEmpty &&
-                  YanRoleDataCatalog.isSameParticipant(l.advocateId, profileId)) ||
-              (myNameNorm.isNotEmpty &&
-                  l.advocateName.trim().toLowerCase() == myNameNorm);
+        final profileId = widget.profile.clientId;
+        final effectiveAdvId = authId.isNotEmpty ? authId : profileId;
+        final allMyLinks = allLinks.where((l) {
+          if (!l.isActive || effectiveAdvId.isEmpty) return false;
+          return YanRoleDataCatalog.isSameParticipant(
+            l.advocateId,
+            effectiveAdvId,
+          );
         }).toList();
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 115),
-          children: <Widget>[
-            const Text(
-              'Rasmiy Shartnomalar',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                color: YanColors.primaryNavy,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Tasdiqlangan mijoz shartnomalari (${myLinks.length} ta)',
-              style: const TextStyle(fontSize: 12.5, color: YanColors.mutedText),
-            ),
-            const SizedBox(height: 16),
-            ...myLinks.map((link) {
-              final clientPeer = LawyerDirectoryProfile(
-                id: link.clientId,
-                fullName: link.clientName.isEmpty ? 'Rasmiy Mijoz' : link.clientName,
-                title: 'Shartnomali Mijoz',
-                region: 'O‘zbekiston',
-                specialization: 'Tasdiqlangan shartnoma',
-                experienceYears: 1,
-                rating: 5.0,
-                feedbackCount: 1,
-                wonCasesCount: 0,
-                consultationPriceUzs: 0,
-                contractMonthlyNote: 'Shartnoma faol',
-                licenseNumber: link.invitationId ?? 'FAOL',
-                phone: '+998',
-                assistantName: '-',
-                assistantRole: '',
-                assistantPhone: '',
-                bio: 'Siz bilan rasmiy shartnoma orqali bog‘langan mijoz.',
-                feedbacks: const <LawyerFeedbackItem>[],
-              );
-              return _LinkedContractCard(
-                link: link,
-                isAdvocateView: true,
-                onOpenChat: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => AdvocateClientChatPage(
-                        lawyer: clientPeer,
-                        profile: profile,
-                      ),
-                    ),
-                  );
-                },
-                onStartCall: (isVideo) {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => AdvocateClientChatPage(
-                        lawyer: clientPeer,
-                        profile: profile,
-                        initialCallMode: isVideo ? 'video' : 'audio',
-                      ),
-                    ),
-                  );
-                },
-              );
-            }),
-            if (myLinks.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: YanColors.white,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: YanColors.border),
-            ),
-            child: const Column(
+        final q = _searchQuery.trim().toLowerCase();
+        final filteredLinks = q.isEmpty
+            ? allMyLinks
+            : allMyLinks.where((l) {
+                return l.clientName.toLowerCase().contains(q) ||
+                    l.clientId.toLowerCase().contains(q) ||
+                    l.advocateId.toLowerCase().contains(q);
+              }).toList();
+
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.dark,
+          child: Container(
+            color: _AdvokatPalette.mainBackground,
+            child: Column(
               children: <Widget>[
-                Icon(
-                  Icons.assignment_outlined,
-                  size: 40,
-                  color: YanColors.primaryBlue,
-                ),
-                SizedBox(height: 10),
-                Text(
-                  'Hozircha faol shartnomalar mavjud emas',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: YanColors.primaryNavy,
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.fromLTRB(16, topPad + 12, 16, 14),
+                  decoration: const BoxDecoration(
+                    color: _AdvokatPalette.cardBackground,
+                    border: Border(
+                      bottom: BorderSide(
+                        color: _AdvokatPalette.divider,
+                        width: 1,
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: _AdvokatPalette.softBlue,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: const Icon(
+                          Icons.handshake_rounded,
+                          color: _AdvokatPalette.primaryBlue,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            const Text(
+                              'Shartnomalar',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: _AdvokatPalette.primaryText,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Tasdiqlangan mijoz shartnomalari (${allMyLinks.length} ta)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: _AdvokatPalette.secondaryText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: _refreshAll,
+                          customBorder: const CircleBorder(),
+                          child: Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: _AdvokatPalette.softBlue,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _AdvokatPalette.divider,
+                              ),
+                            ),
+                            child: const Icon(
+                              CupertinoIcons.refresh,
+                              color: _AdvokatPalette.primaryBlue,
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                SizedBox(height: 6),
-                Text(
-                  'Mijozlar Advokatxona bo‘limidan sizning profilingizni tanlab shartnoma tuzganida bu yerda ko‘rinadi.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: YanColors.mutedText,
-                    height: 1.4,
+                // Search Bar
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Container(
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: _AdvokatPalette.cardBackground,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: _AdvokatPalette.divider),
+                    ),
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: _AdvokatPalette.primaryText,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Mijoz yoki ID bo‘yicha qidirish',
+                        hintStyle: const TextStyle(
+                          fontSize: 13,
+                          color: _AdvokatPalette.secondaryText,
+                        ),
+                        prefixIcon: const Icon(
+                          CupertinoIcons.search,
+                          size: 18,
+                          color: _AdvokatPalette.secondaryText,
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: _AdvokatPalette.secondaryText,
+                                ),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 11,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: ClipRect(
+                    child: RefreshIndicator(
+                      color: _AdvokatPalette.primaryBlue,
+                      onRefresh: _refreshAll,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: BouncingScrollPhysics(),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                        children: <Widget>[
+                          if (filteredLinks.isNotEmpty) ...<Widget>[
+                            _ClientSectionHeader(
+                              icon: Icons.handshake_outlined,
+                              title: 'Shartnomali mijozlar',
+                              count: filteredLinks.length,
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          ...filteredLinks.map((link) {
+                            final fetched = _peerProfiles[
+                                link.clientId.trim().toLowerCase()];
+                            final clientPeer = LawyerDirectoryProfile(
+                              id: link.clientId,
+                              fullName: link.clientName.isEmpty
+                                  ? (fetched?.fullName ?? 'Rasmiy Mijoz')
+                                  : link.clientName,
+                              avatarBase64: fetched?.avatarBase64 ?? '',
+                              avatarUrl: fetched?.avatarUrl ?? '',
+                              title: 'Shartnomali Mijoz',
+                              region: fetched?.region ?? 'O‘zbekiston',
+                              specialization: 'Tasdiqlangan shartnoma',
+                              experienceYears: 1,
+                              rating: 5.0,
+                              feedbackCount: 1,
+                              wonCasesCount: 0,
+                              consultationPriceUzs: 0,
+                              contractMonthlyNote: 'Shartnoma faol',
+                              licenseNumber: link.invitationId ?? 'FAOL',
+                              phone: fetched?.phone ?? '+998',
+                              assistantName: '-',
+                              assistantRole: '',
+                              assistantPhone: '',
+                              bio:
+                                  'Siz bilan rasmiy shartnoma orqali bog‘langan mijoz.',
+                              feedbacks: const <LawyerFeedbackItem>[],
+                              isOnline: fetched?.isOnline ?? false,
+                            );
+                            return _LinkedContractCard(
+                              link: link,
+                              isAdvocateView: true,
+                              peerAvatarBase64: fetched?.avatarBase64,
+                              peerAvatarUrl: fetched?.avatarUrl,
+                              peerIsOnline: fetched?.isOnline ?? false,
+                              onOpenChat: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => AdvocateClientChatPage(
+                                      lawyer: clientPeer,
+                                      profile: widget.profile,
+                                    ),
+                                  ),
+                                );
+                              },
+                              onStartCall: (isVideo) {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => AdvocateClientChatPage(
+                                      lawyer: clientPeer,
+                                      profile: widget.profile,
+                                      initialCallMode:
+                                          isVideo ? 'video' : 'audio',
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          }),
+                          if (filteredLinks.isEmpty)
+                            _EnterpriseEmptyStateCard(
+                              icon: Icons.handshake_outlined,
+                              title: _searchQuery.isNotEmpty
+                                  ? 'Qidiruv bo‘yicha shartnoma topilmadi'
+                                  : 'Hozircha faol shartnomalar mavjud emas',
+                              subtitle: _searchQuery.isNotEmpty
+                                  ? 'Boshqa ism yoki ID bilan qayta urinib ko‘ring.'
+                                  : 'Mijozlar Advokatxona bo‘limidan siz bilan shartnoma tuzganida bu yerda ko‘rinadi.',
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          ],
         );
       },
     );
@@ -18091,6 +20587,9 @@ class _ClientsDirectoryRoleView extends StatefulWidget {
 class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
   bool _isLoadingClients = true;
   String _selectedCategoryFilter = 'Barchasi';
+  String _statusFilter = 'all'; // 'all' | 'active' | 'completed'
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   List<LawyerDirectoryProfile> _realClients = <LawyerDirectoryProfile>[];
   Timer? _liveDeadlineTicker;
 
@@ -18098,7 +20597,7 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
     'Barchasi',
     'Konsultatsiya',
     'Ariza yozdirish',
-    'Shartnomali',
+    'Shartnomalar',
   ];
 
   @override
@@ -18113,6 +20612,7 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
   @override
   void dispose() {
     _liveDeadlineTicker?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -18137,7 +20637,8 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
         final id = map['id']?.toString() ?? '';
         final fullName = (map['full_name']?.toString() ?? '').trim();
         if (id.isNotEmpty) {
-          String clientAvatarB64 = (map['avatar_base64']?.toString() ?? '').trim();
+          String clientAvatarB64 =
+              (map['avatar_base64']?.toString() ?? '').trim();
           String clientAvatarUrl = (map['avatar_url']?.toString() ?? '').trim();
           bool clientIsOnline = false;
           final pubKey = map['public_key']?.toString();
@@ -18198,6 +20699,15 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
     }
   }
 
+  LawyerDirectoryProfile? _findClientProfile(String clientId) {
+    for (final c in _realClients) {
+      if (YanRoleDataCatalog.isSameParticipant(c.id, clientId)) {
+        return c;
+      }
+    }
+    return null;
+  }
+
   void _openClientChat(
     BuildContext context,
     LawyerDirectoryProfile clientPeer, {
@@ -18214,720 +20724,1653 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
     );
   }
 
+  String _searchHintForTab() {
+    switch (_selectedCategoryFilter) {
+      case 'Konsultatsiya':
+        return 'Mijoz yoki sana bo‘yicha qidirish';
+      case 'Ariza yozdirish':
+        return 'Ariza raqami yoki mijoz bo‘yicha qidirish';
+      case 'Shartnomalar':
+        return 'Mijoz yoki ID bo‘yicha qidirish';
+      default:
+        return 'Mijoz yoki ariza bo‘yicha qidirish';
+    }
+  }
+
+  void _showStatusFilterSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return Container(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          decoration: const BoxDecoration(
+            color: _AdvokatPalette.cardBackground,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: _AdvokatPalette.divider,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Holat bo‘yicha saralash',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: _AdvokatPalette.primaryText,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _buildFilterChoiceRow(
+                  sheetCtx,
+                  value: 'all',
+                  label: 'Barcha holatlar',
+                  icon: Icons.layers_outlined,
+                ),
+                _buildFilterChoiceRow(
+                  sheetCtx,
+                  value: 'active',
+                  label: 'Faol va jarayonda',
+                  icon: Icons.bolt_rounded,
+                ),
+                _buildFilterChoiceRow(
+                  sheetCtx,
+                  value: 'completed',
+                  label: 'Yakunlangan va topshirilgan',
+                  icon: Icons.check_circle_outline_rounded,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFilterChoiceRow(
+    BuildContext sheetCtx, {
+    required String value,
+    required String label,
+    required IconData icon,
+  }) {
+    final selected = _statusFilter == value;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          setState(() => _statusFilter = value);
+          Navigator.of(sheetCtx).pop();
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected
+                ? _AdvokatPalette.softBlue
+                : _AdvokatPalette.mainBackground,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected
+                  ? _AdvokatPalette.primaryBlue
+                  : _AdvokatPalette.divider,
+            ),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                icon,
+                size: 18,
+                color: selected
+                    ? _AdvokatPalette.primaryBlue
+                    : _AdvokatPalette.secondaryText,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? _AdvokatPalette.primaryBlue
+                        : _AdvokatPalette.primaryText,
+                  ),
+                ),
+              ),
+              if (selected)
+                const Icon(
+                  Icons.check_rounded,
+                  size: 18,
+                  color: _AdvokatPalette.primaryBlue,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showArizaDetailsSheet(
+    BuildContext context,
+    ArizaOrderItem order,
+    LawyerDirectoryProfile clientPeer,
+    DateTime now,
+  ) {
+    final isDone = order.isEffectivelyCompleted(now);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return Container(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          decoration: const BoxDecoration(
+            color: _AdvokatPalette.cardBackground,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: _AdvokatPalette.divider,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: <Widget>[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _AdvokatPalette.primaryBlue,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        order.categoryType.toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDone
+                            ? _AdvokatPalette.softGreen
+                            : _AdvokatPalette.softAmber,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        order.formatCountdown(now),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: isDone
+                              ? _AdvokatPalette.successGreen
+                              : _AdvokatPalette.warningAmber,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    InkWell(
+                      onTap: () async {
+                        await Clipboard.setData(ClipboardData(text: order.id));
+                        if (sheetCtx.mounted) {
+                          ScaffoldMessenger.maybeOf(sheetCtx)?.showSnackBar(
+                            const SnackBar(
+                              content: Text('Ariza ID nusxalandi'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              order.id,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: _AdvokatPalette.secondaryText,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.copy_rounded,
+                              size: 13,
+                              color: _AdvokatPalette.primaryBlue,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  order.clientName,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: _AdvokatPalette.primaryText,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${order.clientPhone} • ${order.subjectTitle}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: _AdvokatPalette.secondaryText,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: _AdvokatPalette.mainBackground,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: _AdvokatPalette.divider),
+                  ),
+                  child: Text(
+                    order.detailedStatement.isEmpty
+                        ? 'Tavsif kiritilmagan.'
+                        : order.detailedStatement,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      color: _AdvokatPalette.primaryText,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: <Widget>[
+                    const Icon(
+                      CupertinoIcons.paperclip,
+                      size: 15,
+                      color: _AdvokatPalette.secondaryText,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${order.attachmentNames.length} ta ilova hujjat',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: _AdvokatPalette.secondaryText,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: SizedBox(
+                        height: 44,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.of(sheetCtx).pop();
+                            _openClientChat(context, clientPeer);
+                          },
+                          icon: const Icon(
+                            CupertinoIcons.chat_bubble_text_fill,
+                            size: 16,
+                          ),
+                          label: const Text(
+                            'Chat / Ariza',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _AdvokatPalette.primaryBlue,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final authId = Supabase.instance.client.auth.currentUser?.id ?? '';
     final profileId = widget.profile.clientId;
-    final arizaOrders = YanRoleDataCatalog.arizaOrders.value.where((o) {
+    final effectiveAdvId = authId.isNotEmpty ? authId : profileId;
+    final q = _searchQuery.trim().toLowerCase();
+
+    final allArizaOrders = YanRoleDataCatalog.arizaOrders.value.where((o) {
       return (authId.isNotEmpty &&
               YanRoleDataCatalog.isSameParticipant(o.advocateId, authId)) ||
           (profileId.isNotEmpty &&
               YanRoleDataCatalog.isSameParticipant(o.advocateId, profileId));
     }).toList(growable: false);
 
-    final showArizaSection =
-        _selectedCategoryFilter == 'Barchasi' ||
-        _selectedCategoryFilter == 'Ariza yozdirish';
-    final showGeneralClientsSection =
-        _selectedCategoryFilter == 'Barchasi' ||
-        _selectedCategoryFilter == 'Shartnomali';
+    final filteredArizaOrders = allArizaOrders.where((o) {
+      final done = o.isEffectivelyCompleted(now);
+      if (_statusFilter == 'active' && done) return false;
+      if (_statusFilter == 'completed' && !done) return false;
+      if (q.isEmpty) return true;
+      return o.clientName.toLowerCase().contains(q) ||
+          o.clientPhone.toLowerCase().contains(q) ||
+          o.id.toLowerCase().contains(q) ||
+          o.detailedStatement.toLowerCase().contains(q);
+    }).toList(growable: false);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 115),
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    widget.isAssistantView
-                        ? 'Yordamchi: Mijozlar va Arizalar'
-                        : 'Mijozlar va Ariza Buyurtmalari',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      color: YanColors.primaryNavy,
-                    ),
+    final topPad = MediaQuery.paddingOf(context).top;
+
+    return ValueListenableBuilder<List<ConsultationBooking>>(
+      valueListenable: ConsultationRepository.instance.consultations,
+      builder: (context, allBookings, _) {
+        final myConsultsAll = allBookings
+            .where(
+              (b) =>
+                  effectiveAdvId.isNotEmpty &&
+                  YanRoleDataCatalog.isSameParticipant(
+                    b.advocateId,
+                    effectiveAdvId,
                   ),
-                  const SizedBox(height: 3),
-                  const Text(
-                    'Mijozlar va murojaatlar',
-                    style: TextStyle(fontSize: 12.0, color: YanColors.mutedText),
-                  ),
-                ],
-              ),
-            ),
-            GestureDetector(
-              onTap: _refreshAllData,
+            )
+            .toList()
+          ..sort((a, b) {
+            final aExp = a.isExpired(now) ? 1 : 0;
+            final bExp = b.isExpired(now) ? 1 : 0;
+            if (aExp != bExp) return aExp.compareTo(bExp);
+            return a.slotStart.compareTo(b.slotStart);
+          });
+
+        final filteredConsults = myConsultsAll.where((b) {
+          final done = b.isExpired(now);
+          if (_statusFilter == 'active' && done) return false;
+          if (_statusFilter == 'completed' && !done) return false;
+          if (q.isEmpty) return true;
+          return b.clientName.toLowerCase().contains(q) ||
+              b.friendlyDateLabel.toLowerCase().contains(q) ||
+              b.timeRangeLabel.toLowerCase().contains(q) ||
+              b.clientPhone.toLowerCase().contains(q);
+        }).toList(growable: false);
+
+        return ValueListenableBuilder<List<AdvocateClientLink>>(
+          valueListenable: ContractLinkRepository.instance.links,
+          builder: (context, allLinks, _) {
+            final myLinkedAll = allLinks.where((l) {
+              if (!l.isActive || effectiveAdvId.isEmpty) return false;
+              return YanRoleDataCatalog.isSameParticipant(
+                l.advocateId,
+                effectiveAdvId,
+              );
+            }).toList(growable: false);
+
+            final filteredLinked = myLinkedAll.where((l) {
+              if (_statusFilter == 'completed') return false;
+              if (q.isEmpty) return true;
+              return l.clientName.toLowerCase().contains(q) ||
+                  l.clientId.toLowerCase().contains(q) ||
+                  l.advocateId.toLowerCase().contains(q);
+            }).toList(growable: false);
+
+            // Real summary stats for Barchasi
+            final activeCount =
+                myLinkedAll.length +
+                myConsultsAll.where((b) => !b.isExpired(now)).length +
+                allArizaOrders
+                    .where((o) => !o.isEffectivelyCompleted(now))
+                    .length;
+            final completedCount =
+                myConsultsAll.where((b) => b.isExpired(now)).length +
+                allArizaOrders
+                    .where((o) => o.isEffectivelyCompleted(now))
+                    .length;
+            final totalRecordsCount =
+                myLinkedAll.length +
+                myConsultsAll.length +
+                allArizaOrders.length;
+
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle.dark,
               child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: YanColors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: YanColors.border),
-                ),
-                child: _isLoadingClients
-                    ? const CupertinoActivityIndicator(
-                        color: YanColors.primaryBlue,
-                      )
-                    : const Icon(
-                        CupertinoIcons.refresh,
-                        size: 18,
-                        color: YanColors.primaryBlue,
-                      ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-
-        // Category Filter Pills
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: _categoryTabs.map((tab) {
-              final selected = _selectedCategoryFilter == tab;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: _SortTabPill(
-                  label: tab == 'Ariza yozdirish'
-                      ? 'Ariza yozdirish (${arizaOrders.length})'
-                      : tab == 'Konsultatsiya'
-                      ? 'Konsultatsiya (${ConsultationRepository.instance.consultations.value.where((b) => (authId.isNotEmpty && YanRoleDataCatalog.isSameParticipant(b.advocateId, authId)) || (profileId.isNotEmpty && YanRoleDataCatalog.isSameParticipant(b.advocateId, profileId)) || b.advocateName.trim().toLowerCase() == widget.profile.displayName.trim().toLowerCase()).length})'
-                      : tab == 'Shartnomali'
-                      ? 'Shartnomali (${ContractLinkRepository.instance.links.value.where((l) => l.isActive && ((authId.isNotEmpty && YanRoleDataCatalog.isSameParticipant(l.advocateId, authId)) || (profileId.isNotEmpty && YanRoleDataCatalog.isSameParticipant(l.advocateId, profileId)) || l.advocateName.trim().toLowerCase() == widget.profile.displayName.trim().toLowerCase())).length})'
-                      : tab,
-                  selected: selected,
-                  onTap: () => setState(() => _selectedCategoryFilter = tab),
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // 0. PINNED BOOKED CONSULTATIONS FOR ADVOCATE (LIVE 19-MIN SCHEDULE TRACKER)
-        if (_selectedCategoryFilter == 'Barchasi' ||
-            _selectedCategoryFilter == 'Konsultatsiya')
-          ValueListenableBuilder<List<ConsultationBooking>>(
-            valueListenable: ConsultationRepository.instance.consultations,
-            builder: (context, allBookings, _) {
-              final myNameNorm = widget.profile.displayName.trim().toLowerCase();
-              final myConsults = allBookings
-                  .where((b) =>
-                      (authId.isNotEmpty &&
-                          YanRoleDataCatalog.isSameParticipant(b.advocateId, authId)) ||
-                      (profileId.isNotEmpty &&
-                          YanRoleDataCatalog.isSameParticipant(b.advocateId, profileId)) ||
-                      (myNameNorm.isNotEmpty &&
-                          b.advocateName.trim().toLowerCase() == myNameNorm))
-                  .toList()
-                ..sort((a, b) {
-                  final aExp = a.isExpired(now) ? 1 : 0;
-                  final bExp = b.isExpired(now) ? 1 : 0;
-                  if (aExp != bExp) return aExp.compareTo(bExp);
-                  return a.slotStart.compareTo(b.slotStart);
-                });
-              if (myConsults.isEmpty) {
-                if (_selectedCategoryFilter != 'Konsultatsiya') {
-                  return const SizedBox.shrink();
-                }
-                return Container(
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: const Color(0xFFDCEBFF)),
-                  ),
-                  child: const Column(
-                    children: <Widget>[
-                      Icon(Icons.event_note_rounded, size: 36, color: Color(0xFF1677FF)),
-                      SizedBox(height: 8),
-                      Text(
-                        'Hozircha band qilingan konsultatsiyalar yo‘q',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0B1F3A),
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Mijozlar sizga konsultatsiya band qilishi bilan shu yerda real vaqtda ko‘rinadi.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12.2, color: Color(0xFF64748B)),
-                      ),
-                    ],
-                  ),
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      'BAND QILINGAN VIDEO KONSULTATSIYALAR (19 DAQ)',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.6,
-                        color: YanColors.primaryBlue,
-                      ),
-                    ),
-                  ),
-                  ...myConsults.map((booking) {
-                    return _PinnedConsultationBannerCard(
-                      booking: booking,
-                      isAdvocateView: true,
-                      onOpenChat: () {
-                        final peer = LawyerDirectoryProfile(
-                          id: booking.clientId,
-                          fullName: booking.clientName,
-                          title: 'Konsultatsiya Mijozi',
-                          region: booking.clientRegion.isEmpty
-                              ? 'O‘zbekiston'
-                              : booking.clientRegion,
-                          specialization: '${booking.friendlyDateLabel} • ${booking.timeRangeLabel}',
-                          experienceYears: 1,
-                          rating: 5.0,
-                          feedbackCount: 1,
-                          wonCasesCount: 0,
-                          consultationPriceUzs: 0,
-                          contractMonthlyNote: 'Konsultatsiya',
-                          licenseNumber: booking.id,
-                          phone: booking.clientPhone,
-                          assistantName: '-',
-                          assistantRole: '',
-                          assistantPhone: '',
-                          bio: 'Video konsultatsiya band qilgan mijoz.',
-                          feedbacks: const <LawyerFeedbackItem>[],
-                        );
-                        _openClientChat(context, peer);
-                      },
-                    );
-                  }),
-                  const SizedBox(height: 12),
-                ],
-              );
-            },
-          ),
-
-        // 1. ARIZA YOZDIRISH CLIENTS (WITH LIVE 30-MINUTE REAL-TIME COUNTDOWN)
-        if (showArizaSection && arizaOrders.isNotEmpty) ...<Widget>[
-          const Padding(
-            padding: EdgeInsets.only(bottom: 8),
-            child: Text(
-              'ARIZA BUYURTMALARI (30 DAQIQALIK REAL-VAQT MUDDATI)',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 0.6,
-                color: YanColors.primaryBlue,
-              ),
-            ),
-          ),
-          ...arizaOrders.map((order) {
-            final clientPeer = LawyerDirectoryProfile(
-              id: order.clientId,
-              fullName: order.clientName,
-              title: 'Ariza buyurtmachisi (${order.id})',
-              region: order.clientRegion,
-              specialization: order.categoryType,
-              experienceYears: 1,
-              rating: 5.0,
-              feedbackCount: 1,
-              wonCasesCount: 0,
-              consultationPriceUzs: 0,
-              contractMonthlyNote: '30 daqiqalik ariza buyurtmasi',
-              licenseNumber: order.id,
-              phone: order.clientPhone,
-              assistantName: '-',
-              assistantRole: '',
-              assistantPhone: '',
-              bio: order.detailedStatement,
-              feedbacks: const <LawyerFeedbackItem>[],
-              isVerifiedPartner: true,
-            );
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: YanColors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: order.isCompleted
-                      ? YanColors.successGreen.withValues(alpha: 0.55)
-                      : YanColors.primaryBlue.withValues(alpha: 0.5),
-                  width: 1.4,
-                ),
-                boxShadow: const <BoxShadow>[
-                  BoxShadow(
-                    color: Color(0x0F1677D2),
-                    blurRadius: 14,
-                    offset: Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: YanColors.primaryBlue,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          order.categoryType.toUpperCase(),
-                          style: const TextStyle(
-                            fontSize: 9.8,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: order.isEffectivelyCompleted(now)
-                              ? YanColors.successGreen.withValues(alpha: 0.14)
-                              : order.isAdvocateLate(now)
-                              ? YanColors.destructiveRed.withValues(alpha: 0.14)
-                              : const Color(0xFFFFF4E5),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Icon(
-                              order.isEffectivelyCompleted(now)
-                                  ? Icons.check_circle_rounded
-                                  : order.isAdvocateLate(now)
-                                  ? Icons.warning_amber_rounded
-                                  : Icons.timer_rounded,
-                              size: 13,
-                              color: order.isEffectivelyCompleted(now)
-                                  ? const Color(0xFF0A936B)
-                                  : order.isAdvocateLate(now)
-                                  ? YanColors.destructiveRed
-                                  : const Color(0xFFD97706),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              order.formatCountdown(now),
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w900,
-                                color: order.isEffectivelyCompleted(now)
-                                    ? const Color(0xFF0A936B)
-                                    : order.isAdvocateLate(now)
-                                    ? YanColors.destructiveRed
-                                    : const Color(0xFFD97706),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        order.id,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: YanColors.mutedText,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 11),
-                  Row(
-                    children: <Widget>[
-                      _LawyerAvatarPortrait(
-                        initials: clientPeer.initials,
-                avatarBase64: clientPeer.avatarBase64,
-                avatarUrl: clientPeer.avatarUrl,
-                        isOnline: true,
-                        size: 46,
-                      ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              order.clientName,
-                              style: const TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w800,
-                                color: YanColors.primaryNavy,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${order.clientPhone} • ${order.subjectTitle}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: YanColors.primaryBlue,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 9),
-                  Text(
-                    order.detailedStatement,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12.3,
-                      color: YanColors.mutedText,
-                      height: 1.38,
-                    ),
-                  ),
-                  const SizedBox(height: 11),
-                  Row(
-                    children: <Widget>[
-                      Text(
-                        'Ilovalar: ${order.attachmentNames.length} ta hujjat',
-                        style: const TextStyle(
-                          fontSize: 11.2,
-                          fontWeight: FontWeight.w700,
-                          color: YanColors.primaryNavy,
-                        ),
-                      ),
-                      const Spacer(),
-                      GestureDetector(
-                        onTap: () => _openClientChat(
-                          context,
-                          clientPeer,
-                          callMode: 'audio',
-                        ),
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: YanColors.lightBlue,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: YanColors.border),
-                          ),
-                          child: const Icon(
-                            Icons.call_rounded,
-                            size: 17,
-                            color: YanColors.primaryBlue,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      GestureDetector(
-                        onTap: () => _openClientChat(
-                          context,
-                          clientPeer,
-                          callMode: 'video',
-                        ),
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: YanColors.lightBlue,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: YanColors.border),
-                          ),
-                          child: const Icon(
-                            Icons.videocam_rounded,
-                            size: 17,
-                            color: YanColors.primaryNavy,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      _CardPillButton(
-                        label: 'Chat / #ariza',
-                        isPrimary: true,
-                        onTap: () => _openClientChat(context, clientPeer),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          }),
-          const SizedBox(height: 8),
-        ],
-
-        // 2. REGISTERED SUPABASE CLIENTS
-        if (showGeneralClientsSection) ...<Widget>[
-          ValueListenableBuilder<List<AdvocateClientLink>>(
-            valueListenable: ContractLinkRepository.instance.links,
-            builder: (context, allLinks, _) {
-              final myNameNorm = widget.profile.displayName.trim().toLowerCase();
-              final myLinkedClients = allLinks.where((l) {
-                if (!l.isActive) return false;
-                return (authId.isNotEmpty &&
-                        YanRoleDataCatalog.isSameParticipant(l.advocateId, authId)) ||
-                    (profileId.isNotEmpty &&
-                        YanRoleDataCatalog.isSameParticipant(l.advocateId, profileId)) ||
-                    (myNameNorm.isNotEmpty &&
-                        l.advocateName.trim().toLowerCase() == myNameNorm);
-              }).toList();
-              if (myLinkedClients.isEmpty) {
-                if (_selectedCategoryFilter != 'Shartnomali') {
-                  return const SizedBox.shrink();
-                }
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: const Color(0xFFDCEBFF)),
-                  ),
-                  child: const Column(
-                    children: <Widget>[
-                      Icon(Icons.handshake_outlined, size: 36, color: Color(0xFF10B981)),
-                      SizedBox(height: 8),
-                      Text(
-                        'Hozircha shartnomali mijozlar yo‘q',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0B1F3A),
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Chatda shartnoma taklifi tasdiqlanganda mijoz avtomatik shu ro‘yxatga qo‘shiladi.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12.2, color: Color(0xFF64748B)),
-                      ),
-                    ],
-                  ),
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      'SHARTNOMALI MIJOZLAR (ID LAR ULANDI)',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.6,
-                        color: Color(0xFF059669),
-                      ),
-                    ),
-                  ),
-                  ...myLinkedClients.map((link) {
-                    final peer = LawyerDirectoryProfile(
-                      id: link.clientId,
-                      fullName: link.clientName.isEmpty ? 'Rasmiy Mijoz' : link.clientName,
-                      title: 'Shartnomali Mijoz',
-                      region: 'O‘zbekiston',
-                      specialization: 'Shartnoma faol',
-                      experienceYears: 1,
-                      rating: 5.0,
-                      feedbackCount: 1,
-                      wonCasesCount: 0,
-                      consultationPriceUzs: 0,
-                      contractMonthlyNote: 'Shartnoma faol',
-                      licenseNumber: link.invitationId ?? 'FAOL',
-                      phone: '+998',
-                      assistantName: '-',
-                      assistantRole: '',
-                      assistantPhone: '',
-                      bio: 'Rasmiy shartnoma orqali bog‘langan mijoz.',
-                      feedbacks: const <LawyerFeedbackItem>[],
-                    );
-                    return _LinkedContractCard(
-                      link: link,
-                      isAdvocateView: true,
-                      onOpenChat: () => _openClientChat(context, peer),
-                      onStartCall: (isVideo) => _openClientChat(
-                        context,
-                        peer,
-                        callMode: isVideo ? 'video' : 'audio',
-                      ),
-                    );
-                  }),
-                  const SizedBox(height: 8),
-                ],
-              );
-            },
-          ),
-          if (_isLoadingClients)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 42),
-              child: Center(
-                child: CupertinoActivityIndicator(
-                  radius: 14,
-                  color: YanColors.primaryBlue,
-                ),
-              ),
-            )
-          else if (_realClients.isEmpty && arizaOrders.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: YanColors.white,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: YanColors.border),
-              ),
-              child: const Column(
-                children: <Widget>[
-                  Icon(
-                    Icons.people_outline_rounded,
-                    size: 40,
-                    color: YanColors.primaryBlue,
-                  ),
-                  SizedBox(height: 10),
-                  Text(
-                    'Hozircha ro‘yxatdan o‘tgan mijozlar yo‘q',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: YanColors.primaryNavy,
-                    ),
-                  ),
-                  SizedBox(height: 6),
-                  Text(
-                    'Mijozlar "Advokatga ariza yozdirish" orqali murojaat yuborganda 30 daqiqalik taymer bilan shu yerda ko‘rinadi.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: YanColors.mutedText,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
-            ..._realClients.map((clientPeer) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(15),
-                decoration: BoxDecoration(
-                  color: YanColors.white,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: YanColors.border),
-                ),
-                child: Row(
+                color: _AdvokatPalette.mainBackground,
+                child: Column(
                   children: <Widget>[
-                    _LawyerAvatarPortrait(
-                      initials: clientPeer.initials,
-                avatarBase64: clientPeer.avatarBase64,
-                avatarUrl: clientPeer.avatarUrl,
-                      isOnline: clientPeer.isOnline,
-                      size: 48,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    // 1. Clean White + Signature YAN360 Blue Header
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.fromLTRB(16, topPad + 12, 16, 14),
+                      decoration: const BoxDecoration(
+                        color: _AdvokatPalette.cardBackground,
+                        border: Border(
+                          bottom: BorderSide(
+                            color: _AdvokatPalette.divider,
+                            width: 1,
+                          ),
+                        ),
+                      ),
+                      child: Row(
                         children: <Widget>[
-                          Text(
-                            clientPeer.fullName,
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
-                              color: YanColors.primaryNavy,
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: _AdvokatPalette.softBlue,
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                            child: const Icon(
+                              CupertinoIcons.person_2_fill,
+                              color: _AdvokatPalette.primaryBlue,
+                              size: 20,
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            clientPeer.isOnline
-                                ? 'Onlayn • Mijoz'
-                                : 'Oflayn • Mijoz',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: clientPeer.isVerifiedPartner
-                                  ? YanColors.successGreen
-                                  : YanColors.mutedText,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  widget.isAssistantView
+                                      ? 'Yordamchi: Mijozlar'
+                                      : 'Mijozlar',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.3,
+                                    color: _AdvokatPalette.primaryText,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'Mijozlar va murojaatlar',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: _AdvokatPalette.secondaryText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: _refreshAllData,
+                              customBorder: const CircleBorder(),
+                              child: Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: _AdvokatPalette.softBlue,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: _AdvokatPalette.divider,
+                                  ),
+                                ),
+                                child: _isLoadingClients
+                                    ? const CupertinoActivityIndicator(
+                                        color: _AdvokatPalette.primaryBlue,
+                                      )
+                                    : const Icon(
+                                        CupertinoIcons.refresh,
+                                        size: 18,
+                                        color: _AdvokatPalette.primaryBlue,
+                                      ),
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    GestureDetector(
-                      onTap: () => _openClientChat(
-                        context,
-                        clientPeer,
-                        callMode: 'audio',
-                      ),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: YanColors.lightBlue,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: YanColors.border),
-                        ),
-                        child: const Icon(
-                          Icons.call_rounded,
-                          size: 18,
-                          color: YanColors.primaryBlue,
+
+                    // 2. Pinned Category Pill Tabs
+                    Container(
+                      width: double.infinity,
+                      color: _AdvokatPalette.mainBackground,
+                      padding: const EdgeInsets.fromLTRB(0, 12, 0, 8),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        physics: const BouncingScrollPhysics(),
+                        child: Row(
+                          children: _categoryTabs.map((tab) {
+                            final selected = _selectedCategoryFilter == tab;
+                            final label = tab == 'Konsultatsiya'
+                                ? 'Konsultatsiya (${myConsultsAll.length})'
+                                : tab == 'Ariza yozdirish'
+                                ? 'Ariza yozdirish (${allArizaOrders.length})'
+                                : tab == 'Shartnomalar'
+                                ? 'Shartnomalar (${myLinkedAll.length})'
+                                : tab;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () => setState(
+                                    () => _selectedCategoryFilter = tab,
+                                  ),
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 170),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 15,
+                                      vertical: 9,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? _AdvokatPalette.primaryBlue
+                                          : _AdvokatPalette.inactivePill,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: selected
+                                            ? _AdvokatPalette.primaryBlue
+                                            : _AdvokatPalette.divider,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: selected
+                                            ? Colors.white
+                                            : _AdvokatPalette.primaryText,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    GestureDetector(
-                      onTap: () => _openClientChat(
-                        context,
-                        clientPeer,
-                        callMode: 'video',
+
+                    // 3. Pinned Search Bar + Status Filter Button
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+                      decoration: const BoxDecoration(
+                        color: _AdvokatPalette.mainBackground,
+                        border: Border(
+                          bottom: BorderSide(
+                            color: _AdvokatPalette.divider,
+                            width: 1,
+                          ),
+                        ),
                       ),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: YanColors.lightBlue,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: YanColors.border),
-                        ),
-                        child: const Icon(
-                          Icons.videocam_rounded,
-                          size: 18,
-                          color: YanColors.primaryNavy,
-                        ),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Container(
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: _AdvokatPalette.cardBackground,
+                                borderRadius: BorderRadius.circular(13),
+                                border: Border.all(
+                                  color: _AdvokatPalette.divider,
+                                ),
+                              ),
+                              child: TextField(
+                                controller: _searchController,
+                                onChanged: (v) =>
+                                    setState(() => _searchQuery = v),
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  color: _AdvokatPalette.primaryText,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: _searchHintForTab(),
+                                  hintStyle: const TextStyle(
+                                    fontSize: 13,
+                                    color: _AdvokatPalette.secondaryText,
+                                  ),
+                                  prefixIcon: const Icon(
+                                    CupertinoIcons.search,
+                                    size: 18,
+                                    color: _AdvokatPalette.secondaryText,
+                                  ),
+                                  suffixIcon: _searchQuery.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 18,
+                                            color:
+                                                _AdvokatPalette.secondaryText,
+                                          ),
+                                          onPressed: () {
+                                            _searchController.clear();
+                                            setState(() => _searchQuery = '');
+                                          },
+                                        )
+                                      : null,
+                                  border: InputBorder.none,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Material(
+                            color: _statusFilter != 'all'
+                                ? _AdvokatPalette.softBlue
+                                : _AdvokatPalette.cardBackground,
+                            borderRadius: BorderRadius.circular(13),
+                            child: InkWell(
+                              onTap: _showStatusFilterSheet,
+                              borderRadius: BorderRadius.circular(13),
+                              child: Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(13),
+                                  border: Border.all(
+                                    color: _statusFilter != 'all'
+                                        ? _AdvokatPalette.primaryBlue
+                                        : _AdvokatPalette.divider,
+                                  ),
+                                ),
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: <Widget>[
+                                    Icon(
+                                      Icons.tune_rounded,
+                                      size: 20,
+                                      color: _statusFilter != 'all'
+                                          ? _AdvokatPalette.primaryBlue
+                                          : _AdvokatPalette.primaryText,
+                                    ),
+                                    if (_statusFilter != 'all')
+                                      Positioned(
+                                        top: 8,
+                                        right: 8,
+                                        child: Container(
+                                          width: 7,
+                                          height: 7,
+                                          decoration: const BoxDecoration(
+                                            color: _AdvokatPalette.primaryBlue,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    _CardPillButton(
-                      label: 'Xabar',
-                      isPrimary: true,
-                      onTap: () => _openClientChat(context, clientPeer),
+
+                    // 4. Scrollable Content Area (clipped cleanly below header + tabs + search)
+                    Expanded(
+                      child: ClipRect(
+                        child: RefreshIndicator(
+                          color: _AdvokatPalette.primaryBlue,
+                          onRefresh: _refreshAllData,
+                          child: ListView(
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                            children: <Widget>[
+                              if (_selectedCategoryFilter == 'Barchasi')
+                                ..._buildBarchasiOverview(
+                                  context: context,
+                                  now: now,
+                                  consults: filteredConsults,
+                                  arizaOrders: filteredArizaOrders,
+                                  linkedClients: filteredLinked,
+                                  totalCount: totalRecordsCount,
+                                  activeCount: activeCount,
+                                  completedCount: completedCount,
+                                )
+                              else if (_selectedCategoryFilter ==
+                                  'Konsultatsiya')
+                                ..._buildKonsultatsiyaSection(
+                                  context: context,
+                                  consults: filteredConsults,
+                                )
+                              else if (_selectedCategoryFilter ==
+                                  'Ariza yozdirish')
+                                ..._buildArizaSection(
+                                  context: context,
+                                  now: now,
+                                  arizaOrders: filteredArizaOrders,
+                                )
+                              else
+                                ..._buildShartnomalarSection(
+                                  context: context,
+                                  linkedClients: filteredLinked,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
-              );
-            }),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  List<Widget> _buildBarchasiOverview({
+    required BuildContext context,
+    required DateTime now,
+    required List<ConsultationBooking> consults,
+    required List<ArizaOrderItem> arizaOrders,
+    required List<AdvocateClientLink> linkedClients,
+    required int totalCount,
+    required int activeCount,
+    required int completedCount,
+  }) {
+    final widgets = <Widget>[];
+
+    // Summary Statistics Row (real counts)
+    widgets.add(
+      Row(
+        children: <Widget>[
+          Expanded(
+            child: _ClientSummaryStatCard(
+              icon: CupertinoIcons.person_2_fill,
+              iconColor: _AdvokatPalette.primaryBlue,
+              iconBg: _AdvokatPalette.softBlue,
+              value: '$totalCount',
+              label: 'Jami murojaat',
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _ClientSummaryStatCard(
+              icon: Icons.check_circle_rounded,
+              iconColor: _AdvokatPalette.successGreen,
+              iconBg: _AdvokatPalette.softGreen,
+              value: '$activeCount',
+              label: 'Faol',
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _ClientSummaryStatCard(
+              icon: Icons.history_rounded,
+              iconColor: _AdvokatPalette.secondaryText,
+              iconBg: _AdvokatPalette.inactivePill,
+              value: '$completedCount',
+              label: 'Yakunlangan',
+            ),
+          ),
         ],
+      ),
+    );
+    widgets.add(const SizedBox(height: 18));
+
+    if (consults.isNotEmpty) {
+      widgets.add(
+        _ClientSectionHeader(
+          icon: Icons.event_available_outlined,
+          title: 'Band qilingan konsultatsiyalar',
+          count: consults.length,
+          onTapAction: () =>
+              setState(() => _selectedCategoryFilter = 'Konsultatsiya'),
+        ),
+      );
+      widgets.add(const SizedBox(height: 10));
+      widgets.addAll(
+        consults.take(3).map((b) => _buildConsultationCard(context, b)),
+      );
+      widgets.add(const SizedBox(height: 14));
+    }
+
+    if (arizaOrders.isNotEmpty) {
+      widgets.add(
+        _ClientSectionHeader(
+          icon: CupertinoIcons.doc_text,
+          title: 'Ariza buyurtmalari',
+          count: arizaOrders.length,
+          onTapAction: () =>
+              setState(() => _selectedCategoryFilter = 'Ariza yozdirish'),
+        ),
+      );
+      widgets.add(const SizedBox(height: 10));
+      widgets.addAll(
+        arizaOrders.take(3).map((o) => _buildArizaCard(context, o, now)),
+      );
+      widgets.add(const SizedBox(height: 14));
+    }
+
+    if (linkedClients.isNotEmpty) {
+      widgets.add(
+        _ClientSectionHeader(
+          icon: Icons.handshake_outlined,
+          title: 'Shartnomali mijozlar',
+          count: linkedClients.length,
+          onTapAction: () =>
+              setState(() => _selectedCategoryFilter = 'Shartnomalar'),
+        ),
+      );
+      widgets.add(const SizedBox(height: 10));
+      widgets.addAll(
+        linkedClients.map((l) => _buildContractClientCard(context, l)),
+      );
+    }
+
+    if (consults.isEmpty && arizaOrders.isEmpty && linkedClients.isEmpty) {
+      if (_isLoadingClients) {
+        widgets.add(
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 42),
+            child: Center(
+              child: CupertinoActivityIndicator(
+                radius: 14,
+                color: _AdvokatPalette.primaryBlue,
+              ),
+            ),
+          ),
+        );
+      } else {
+        widgets.add(
+          _EnterpriseEmptyStateCard(
+            icon: Icons.people_outline_rounded,
+            title: _searchQuery.isNotEmpty
+                ? 'Qidiruv bo‘yicha natija topilmadi'
+                : 'Hozircha mijozlar va murojaatlar yo‘q',
+            subtitle: _searchQuery.isNotEmpty
+                ? 'Boshqa so‘z yoki ID bilan qayta urinib ko‘ring.'
+                : 'Mijozlar konsultatsiya band qilganda, ariza yuborganda yoki shartnoma tuzganda shu yerda ko‘rinadi.',
+          ),
+        );
+      }
+    }
+
+    return widgets;
+  }
+
+  List<Widget> _buildKonsultatsiyaSection({
+    required BuildContext context,
+    required List<ConsultationBooking> consults,
+  }) {
+    if (consults.isEmpty) {
+      return <Widget>[
+        _EnterpriseEmptyStateCard(
+          icon: Icons.event_note_rounded,
+          title: _searchQuery.isNotEmpty
+              ? 'Qidiruv bo‘yicha konsultatsiya topilmadi'
+              : 'Hozircha band qilingan konsultatsiyalar yo‘q',
+          subtitle:
+              'Mijozlar sizga konsultatsiya band qilishi bilan shu yerda real vaqtda ko‘rinadi.',
+        ),
+      ];
+    }
+    return <Widget>[
+      _ClientSectionHeader(
+        icon: Icons.event_available_outlined,
+        title: 'Band qilingan konsultatsiyalar',
+        count: consults.length,
+      ),
+      const SizedBox(height: 10),
+      ...consults.map((b) => _buildConsultationCard(context, b)),
+    ];
+  }
+
+  Widget _buildConsultationCard(
+    BuildContext context,
+    ConsultationBooking booking,
+  ) {
+    final matched = _findClientProfile(booking.clientId);
+    return _PinnedConsultationBannerCard(
+      booking: booking,
+      isAdvocateView: true,
+      onOpenChat: () {
+        final peer = LawyerDirectoryProfile(
+          id: booking.clientId,
+          fullName: booking.clientName,
+          avatarBase64: matched?.avatarBase64 ?? '',
+          avatarUrl: matched?.avatarUrl ?? '',
+          title: 'Konsultatsiya Mijozi',
+          region: booking.clientRegion.isEmpty
+              ? (matched?.region ?? 'O‘zbekiston')
+              : booking.clientRegion,
+          specialization:
+              '${booking.friendlyDateLabel} • ${booking.timeRangeLabel}',
+          experienceYears: 1,
+          rating: 5.0,
+          feedbackCount: 1,
+          wonCasesCount: 0,
+          consultationPriceUzs: 0,
+          contractMonthlyNote: 'Konsultatsiya',
+          licenseNumber: booking.id,
+          phone: booking.clientPhone,
+          assistantName: '-',
+          assistantRole: '',
+          assistantPhone: '',
+          bio: 'Video konsultatsiya band qilgan mijoz.',
+          feedbacks: const <LawyerFeedbackItem>[],
+          isOnline: matched?.isOnline ?? false,
+        );
+        _openClientChat(context, peer);
+      },
+    );
+  }
+
+  List<Widget> _buildArizaSection({
+    required BuildContext context,
+    required DateTime now,
+    required List<ArizaOrderItem> arizaOrders,
+  }) {
+    if (arizaOrders.isEmpty) {
+      return <Widget>[
+        _EnterpriseEmptyStateCard(
+          icon: CupertinoIcons.doc_text,
+          title: _searchQuery.isNotEmpty
+              ? 'Qidiruv bo‘yicha ariza topilmadi'
+              : 'Hozircha ariza buyurtmalari yo‘q',
+          subtitle:
+              'Mijozlar "Advokatga ariza yozdirish" orqali murojaat yuborganda shu yerda ko‘rinadi.',
+        ),
+      ];
+    }
+    return <Widget>[
+      _ClientSectionHeader(
+        icon: CupertinoIcons.doc_text,
+        title: 'Ariza buyurtmalari',
+        count: arizaOrders.length,
+      ),
+      const SizedBox(height: 10),
+      ...arizaOrders.map((o) => _buildArizaCard(context, o, now)),
+    ];
+  }
+
+  Widget _buildArizaCard(
+    BuildContext context,
+    ArizaOrderItem order,
+    DateTime now,
+  ) {
+    final matched = _findClientProfile(order.clientId);
+    final clientPeer = LawyerDirectoryProfile(
+      id: order.clientId,
+      fullName: order.clientName,
+      avatarBase64: matched?.avatarBase64 ?? '',
+      avatarUrl: matched?.avatarUrl ?? '',
+      title: 'Ariza buyurtmachisi (${order.id})',
+      region: order.clientRegion,
+      specialization: order.categoryType,
+      experienceYears: 1,
+      rating: 5.0,
+      feedbackCount: 1,
+      wonCasesCount: 0,
+      consultationPriceUzs: 0,
+      contractMonthlyNote: '30 daqiqalik ariza buyurtmasi',
+      licenseNumber: order.id,
+      phone: order.clientPhone,
+      assistantName: '-',
+      assistantRole: '',
+      assistantPhone: '',
+      bio: order.detailedStatement,
+      feedbacks: const <LawyerFeedbackItem>[],
+      isVerifiedPartner: true,
+      isOnline: matched?.isOnline ?? false,
+    );
+
+    final isDone = order.isEffectivelyCompleted(now);
+    final isLate = !isDone && order.isAdvocateLate(now);
+    final statusBg = isDone
+        ? _AdvokatPalette.softGreen
+        : isLate
+        ? _AdvokatPalette.softRed
+        : _AdvokatPalette.softAmber;
+    final statusColor = isDone
+        ? _AdvokatPalette.successGreen
+        : isLate
+        ? _AdvokatPalette.errorRed
+        : _AdvokatPalette.warningAmber;
+    final statusIcon = isDone
+        ? Icons.check_circle_rounded
+        : isLate
+        ? Icons.warning_amber_rounded
+        : Icons.timer_rounded;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _AdvokatPalette.divider, width: 1),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x0A142033),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          // Row 1: Type badge, submission status, subtle copyable ID
+          Row(
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: _AdvokatPalette.primaryBlue,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  order.categoryType.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(statusIcon, size: 12.5, color: statusColor),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          isDone ? 'Topshirilgan' : order.formatCountdown(now),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: statusColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              InkWell(
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: order.id));
+                  if (context.mounted) {
+                    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      const SnackBar(
+                        content: Text('Ariza ID nusxalandi'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  }
+                },
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    order.id,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: _AdvokatPalette.secondaryText,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Row 2: Client avatar, prominent name, phone number
+          Row(
+            children: <Widget>[
+              _LawyerAvatarPortrait(
+                initials: clientPeer.initials,
+                avatarBase64: clientPeer.avatarBase64,
+                avatarUrl: clientPeer.avatarUrl,
+                isOnline: clientPeer.isOnline,
+                size: 44,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      order.clientName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: _AdvokatPalette.primaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: <Widget>[
+                        const Icon(
+                          Icons.phone_outlined,
+                          size: 13,
+                          color: _AdvokatPalette.primaryBlue,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            order.clientPhone,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: _AdvokatPalette.secondaryText,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // Row 3: Application description in clean neutral box
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: _AdvokatPalette.mainBackground,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              order.detailedStatement.isEmpty
+                  ? order.subjectTitle
+                  : order.detailedStatement,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                color: _AdvokatPalette.primaryText,
+                height: 1.38,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          // Row 4: Attached document count + Batafsil action
+          Row(
+            children: <Widget>[
+              const Icon(
+                CupertinoIcons.paperclip,
+                size: 14,
+                color: _AdvokatPalette.secondaryText,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '${order.attachmentNames.length} ta hujjat',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _AdvokatPalette.secondaryText,
+                ),
+              ),
+              const Spacer(),
+              InkWell(
+                onTap: () =>
+                    _showArizaDetailsSheet(context, order, clientPeer, now),
+                borderRadius: BorderRadius.circular(8),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        'Batafsil',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: _AdvokatPalette.primaryBlue,
+                        ),
+                      ),
+                      SizedBox(width: 3),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 14,
+                        color: _AdvokatPalette.primaryBlue,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Row 5: Phone, Video, Chat / Ariza action row
+          Row(
+            children: <Widget>[
+              Material(
+                color: _AdvokatPalette.softBlue,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  onTap: () =>
+                      _openClientChat(context, clientPeer, callMode: 'audio'),
+                  borderRadius: BorderRadius.circular(12),
+                  child: const SizedBox(
+                    width: 44,
+                    height: 42,
+                    child: Icon(
+                      Icons.call_rounded,
+                      size: 19,
+                      color: _AdvokatPalette.primaryBlue,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: _AdvokatPalette.softBlue,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  onTap: () =>
+                      _openClientChat(context, clientPeer, callMode: 'video'),
+                  borderRadius: BorderRadius.circular(12),
+                  child: const SizedBox(
+                    width: 44,
+                    height: 42,
+                    child: Icon(
+                      Icons.videocam_rounded,
+                      size: 19,
+                      color: _AdvokatPalette.primaryBlue,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ValueListenableBuilder<Map<String, int>>(
+                  valueListenable: YanUnreadChatTracker.instance.unreadBySender,
+                  builder: (context, _, __) {
+                    final unread =
+                        YanUnreadChatTracker.instance.countForSender(order.clientId);
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: <Widget>[
+                        SizedBox(
+                          width: double.infinity,
+                          height: 42,
+                          child: ElevatedButton.icon(
+                            onPressed: () => _openClientChat(context, clientPeer),
+                            icon: const Icon(
+                              CupertinoIcons.chat_bubble_text_fill,
+                              size: 16,
+                            ),
+                            label: const Text(
+                              'Chat / Ariza',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _AdvokatPalette.primaryBlue,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (unread > 0)
+                          Positioned(
+                            top: -7,
+                            right: -5,
+                            child: IgnorePointer(
+                              child: UnreadCountBadge(
+                                count: unread,
+                                compact: true,
+                                borderColor: _AdvokatPalette.cardBackground,
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildShartnomalarSection({
+    required BuildContext context,
+    required List<AdvocateClientLink> linkedClients,
+  }) {
+    if (linkedClients.isEmpty) {
+      return <Widget>[
+        _EnterpriseEmptyStateCard(
+          icon: Icons.handshake_outlined,
+          title: _searchQuery.isNotEmpty
+              ? 'Qidiruv bo‘yicha shartnomali mijoz topilmadi'
+              : 'Hozircha shartnomali mijozlar yo‘q',
+          subtitle:
+              'Chatda shartnoma taklifi tasdiqlanganda mijoz avtomatik shu ro‘yxatga qo‘shiladi.',
+        ),
+      ];
+    }
+    return <Widget>[
+      _ClientSectionHeader(
+        icon: Icons.handshake_outlined,
+        title: 'Shartnomali mijozlar',
+        count: linkedClients.length,
+      ),
+      const SizedBox(height: 10),
+      ...linkedClients.map((l) => _buildContractClientCard(context, l)),
+    ];
+  }
+
+  Widget _buildContractClientCard(
+    BuildContext context,
+    AdvocateClientLink link,
+  ) {
+    final matchedClient = _findClientProfile(link.clientId);
+    final peer = LawyerDirectoryProfile(
+      id: link.clientId,
+      fullName: link.clientName.isEmpty
+          ? (matchedClient?.fullName ?? 'Rasmiy Mijoz')
+          : link.clientName,
+      avatarBase64: matchedClient?.avatarBase64 ?? '',
+      avatarUrl: matchedClient?.avatarUrl ?? '',
+      title: 'Shartnomali Mijoz',
+      region: matchedClient?.region ?? 'O‘zbekiston',
+      specialization: 'Shartnoma faol',
+      experienceYears: 1,
+      rating: 5.0,
+      feedbackCount: 1,
+      wonCasesCount: 0,
+      consultationPriceUzs: 0,
+      contractMonthlyNote: 'Shartnoma faol',
+      licenseNumber: link.invitationId ?? 'FAOL',
+      phone: matchedClient?.phone ?? '+998',
+      assistantName: '-',
+      assistantRole: '',
+      assistantPhone: '',
+      bio: 'Rasmiy shartnoma orqali bog‘langan mijoz.',
+      feedbacks: const <LawyerFeedbackItem>[],
+      isOnline: matchedClient?.isOnline ?? false,
+    );
+    return _LinkedContractCard(
+      link: link,
+      isAdvocateView: true,
+      peerAvatarBase64: matchedClient?.avatarBase64,
+      peerAvatarUrl: matchedClient?.avatarUrl,
+      peerIsOnline: matchedClient?.isOnline ?? false,
+      onOpenChat: () => _openClientChat(context, peer),
+      onStartCall: (isVideo) => _openClientChat(
+        context,
+        peer,
+        callMode: isVideo ? 'video' : 'audio',
+      ),
+    );
+  }
+}
+
+class _ClientSectionHeader extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final int count;
+  final VoidCallback? onTapAction;
+
+  const _ClientSectionHeader({
+    required this.icon,
+    required this.title,
+    required this.count,
+    this.onTapAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Icon(icon, size: 18, color: _AdvokatPalette.primaryNavy),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w700,
+              color: _AdvokatPalette.primaryText,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        InkWell(
+          onTap: onTapAction,
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: _AdvokatPalette.softBlue,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count ta',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: _AdvokatPalette.primaryBlue,
+              ),
+            ),
+          ),
+        ),
       ],
+    );
+  }
+}
+
+class _ClientSummaryStatCard extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
+  final String value;
+  final String label;
+
+  const _ClientSummaryStatCard({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBg,
+    required this.value,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _AdvokatPalette.divider),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x08142033),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: iconBg,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 17, color: iconColor),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: _AdvokatPalette.primaryText,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: _AdvokatPalette.secondaryText,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EnterpriseEmptyStateCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  const _EnterpriseEmptyStateCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _AdvokatPalette.divider),
+      ),
+      child: Column(
+        children: <Widget>[
+          Container(
+            width: 48,
+            height: 48,
+            decoration: const BoxDecoration(
+              color: _AdvokatPalette.softBlue,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 24, color: _AdvokatPalette.primaryBlue),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: _AdvokatPalette.primaryText,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: _AdvokatPalette.secondaryText,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -19277,177 +22720,69 @@ class _PinnedConsultationBannerCard extends StatelessWidget {
     final now = DateTime.now();
     final isLive = booking.isWithinLiveWindow(now);
     final isUpcoming = booking.isUpcoming(now);
-    final peerLabel = isAdvocateView ? booking.clientName : booking.advocateName;
-    final rolePrefix = isAdvocateView ? 'Mijoz' : 'Advokat';
+    final peerLabel =
+        isAdvocateView ? booking.clientName : booking.advocateName;
 
-    return GestureDetector(
-      onTap: onOpenChat,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: isLive
-                ? const Color(0xFF10B981)
-                : const Color(0xFFDCEBFF),
-            width: isLive ? 1.6 : 1.1,
+    final statusBg = isLive
+        ? _AdvokatPalette.softGreen
+        : isUpcoming
+        ? _AdvokatPalette.softBlue
+        : _AdvokatPalette.softGreen;
+    final statusColor = isLive
+        ? _AdvokatPalette.successGreen
+        : isUpcoming
+        ? _AdvokatPalette.primaryBlue
+        : _AdvokatPalette.successGreen;
+    final statusText = isLive
+        ? 'Hozir faol • ${ConsultationSlotMath.formatCountdown(booking.remainingUntilEnd(now))}'
+        : isUpcoming
+        ? 'Kutilmoqda • ${ConsultationSlotMath.formatCountdown(booking.remainingUntilStart(now))}'
+        : 'Yakunlandi';
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onOpenChat,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: _AdvokatPalette.cardBackground,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isLive
+                  ? _AdvokatPalette.successGreen.withValues(alpha: 0.6)
+                  : _AdvokatPalette.divider,
+              width: isLive ? 1.4 : 1,
+            ),
+            boxShadow: const <BoxShadow>[
+              BoxShadow(
+                color: Color(0x0A142033),
+                blurRadius: 12,
+                offset: Offset(0, 4),
+              ),
+            ],
           ),
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: const Color(0xFF1677FF).withValues(alpha: 0.07),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
-          children: <Widget>[
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: isLive
-                    ? const Color(0xFFECFDF5)
-                    : const Color(0xFFEBF4FF),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(
-                isLive ? Icons.videocam_rounded : Icons.event_available_rounded,
-                color: isLive
-                    ? const Color(0xFF10B981)
-                    : const Color(0xFF1677FF),
-                size: 23,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    isLive
-                        ? '● HOZIR FAOL • ${ConsultationSlotMath.formatCountdown(booking.remainingUntilEnd(now))} qoldi'
-                        : isUpcoming
-                        ? 'Boshlanishigacha: ${ConsultationSlotMath.formatCountdown(booking.remainingUntilStart(now))}'
-                        : 'Yakunlandi',
-                    style: TextStyle(
-                      fontSize: 10.8,
-                      fontWeight: FontWeight.w900,
-                      color: isLive
-                          ? const Color(0xFF059669)
-                          : const Color(0xFF1677FF),
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '$rolePrefix: $peerLabel',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF0B1F3A),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${booking.friendlyDateLabel} • ${booking.timeRangeLabel}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: isLive
-                    ? const Color(0xFF10B981)
-                    : const Color(0xFF1677FF),
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: Text(
-                isLive ? 'Kirish' : 'Chat',
-                style: const TextStyle(
-                  fontSize: 11.8,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-
-class _LinkedContractCard extends StatelessWidget {
-  final AdvocateClientLink link;
-  final bool isAdvocateView;
-  final VoidCallback onOpenChat;
-  final void Function(bool isVideo) onStartCall;
-
-  const _LinkedContractCard({
-    required this.link,
-    required this.isAdvocateView,
-    required this.onOpenChat,
-    required this.onStartCall,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final peerName = isAdvocateView
-        ? (link.clientName.isEmpty ? 'Rasmiy Mijoz' : link.clientName)
-        : (link.advocateName.isEmpty ? 'Shaxsiy Advokat' : link.advocateName);
-    final roleLabel = isAdvocateView ? 'Shartnomali Mijoz' : 'Shaxsiy Advokatingiz';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFFFFFFFF), Color(0xFFF0FDF4)],
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: const Color(0xFF10B981).withValues(alpha: 0.55),
-          width: 1.4,
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: const Color(0xFF10B981).withValues(alpha: 0.09),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
+          child: Row(
             children: <Widget>[
               Container(
                 width: 46,
                 height: 46,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: <Color>[Color(0xFF10B981), Color(0xFF059669)],
-                  ),
-                  borderRadius: BorderRadius.circular(14),
+                  color: isLive
+                      ? _AdvokatPalette.softGreen
+                      : _AdvokatPalette.softBlue,
+                  borderRadius: BorderRadius.circular(13),
                 ),
-                child: const Icon(
-                  Icons.verified_user_rounded,
-                  color: Colors.white,
-                  size: 23,
+                child: Icon(
+                  isLive
+                      ? Icons.videocam_rounded
+                      : Icons.event_available_rounded,
+                  color: isLive
+                      ? _AdvokatPalette.successGreen
+                      : _AdvokatPalette.primaryBlue,
+                  size: 22,
                 ),
               ),
               const SizedBox(width: 12),
@@ -19455,67 +22790,303 @@ class _LinkedContractCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      roleLabel,
-                      style: const TextStyle(
-                        fontSize: 10.8,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFF059669),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            isLive
+                                ? Icons.circle
+                                : isUpcoming
+                                ? Icons.schedule_rounded
+                                : Icons.check_circle_rounded,
+                            size: isLive ? 8 : 11.5,
+                            color: statusColor,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              statusText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: statusColor,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 5),
                     Text(
-                      peerName,
+                      peerLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 15.5,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFF0B1F3A),
+                        fontWeight: FontWeight.w700,
+                        color: _AdvokatPalette.primaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${booking.friendlyDateLabel} • ${booking.timeRangeLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: _AdvokatPalette.secondaryText,
                       ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 10),
+              ValueListenableBuilder<Map<String, int>>(
+                valueListenable: YanUnreadChatTracker.instance.unreadBySender,
+                builder: (context, _, __) {
+                  final peerId =
+                      isAdvocateView ? booking.clientId : booking.advocateId;
+                  final unread =
+                      YanUnreadChatTracker.instance.countForSender(peerId);
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: <Widget>[
+                      if (isLive)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _AdvokatPalette.successGreen,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            'Kirish',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: _AdvokatPalette.softBlue,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: _AdvokatPalette.divider),
+                          ),
+                          child: const Icon(
+                            CupertinoIcons.chat_bubble_text,
+                            size: 18,
+                            color: _AdvokatPalette.primaryBlue,
+                          ),
+                        ),
+                      if (unread > 0)
+                        Positioned(
+                          top: -6,
+                          right: -5,
+                          child: IgnorePointer(
+                            child: UnreadCountBadge(
+                              count: unread,
+                              compact: true,
+                              borderColor: _AdvokatPalette.cardBackground,
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LinkedContractCard extends StatelessWidget {
+  final AdvocateClientLink link;
+  final bool isAdvocateView;
+  final String? peerAvatarBase64;
+  final String? peerAvatarUrl;
+  final bool peerIsOnline;
+  final VoidCallback onOpenChat;
+  final void Function(bool isVideo) onStartCall;
+
+  const _LinkedContractCard({
+    required this.link,
+    required this.isAdvocateView,
+    this.peerAvatarBase64,
+    this.peerAvatarUrl,
+    this.peerIsOnline = false,
+    required this.onOpenChat,
+    required this.onStartCall,
+  });
+
+  static String _initialsForName(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'M';
+    if (parts.length == 1) {
+      return parts.first.substring(0, 1).toUpperCase();
+    }
+    return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final peerName = isAdvocateView
+        ? (link.clientName.isEmpty ? 'Rasmiy Mijoz' : link.clientName)
+        : (link.advocateName.isEmpty ? 'Shaxsiy Advokat' : link.advocateName);
+    final roleLabel =
+        isAdvocateView ? 'Shartnomali mijoz' : 'Shaxsiy advokatingiz';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _AdvokatPalette.divider, width: 1),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x0A142033),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          // Header: Avatar, Name + Verified Subtitle, Active Pill
+          Row(
+            children: <Widget>[
+              _LawyerAvatarPortrait(
+                initials: _initialsForName(peerName),
+                isOnline: peerIsOnline,
+                size: 46,
+                avatarBase64: peerAvatarBase64,
+                avatarUrl: peerAvatarUrl,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      peerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: _AdvokatPalette.primaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const Icon(
+                          Icons.verified_user_rounded,
+                          size: 13.5,
+                          color: _AdvokatPalette.successGreen,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            roleLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _AdvokatPalette.successGreen,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5),
-                  borderRadius: BorderRadius.circular(99),
+                  color: _AdvokatPalette.softGreen,
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: const Text(
-                  '● FAOL',
+                  '● Faol',
                   style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF059669),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _AdvokatPalette.successGreen,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFD1FAE5)),
-            ),
-            child: Text(
-              'Advokat ID: ${ContractLinkRepository.instance.shortDisplayId(link.advocateId)}  •  Mijoz ID: ${ContractLinkRepository.instance.shortDisplayId(link.clientId)}',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF0B1F3A),
+          const SizedBox(height: 12),
+          // Independent Copyable Advokat ID & Mijoz ID Containers
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: CopyableIdWidget(
+                  label: 'Advokat ID',
+                  fullId: link.advocateId,
+                  displayId: ContractLinkRepository.instance.shortDisplayId(
+                    link.advocateId,
+                  ),
+                  copiedMessage: 'Advokat ID nusxalandi',
+                  icon: Icons.description_outlined,
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: CopyableIdWidget(
+                  label: 'Mijoz ID',
+                  fullId: link.clientId,
+                  displayId: ContractLinkRepository.instance.shortDisplayId(
+                    link.clientId,
+                  ),
+                  copiedMessage: 'Mijoz ID nusxalandi',
+                  icon: Icons.badge_outlined,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
+          // Prominent Navy Work File Button
           SizedBox(
             width: double.infinity,
-            child: ElevatedButton.icon(
+            height: 44,
+            child: ElevatedButton(
               onPressed: () => CaseFolderPage.openFromLink(
                 context,
                 linkId: link.id,
@@ -19523,108 +23094,168 @@ class _LinkedContractCard extends StatelessWidget {
                 clientId: link.clientId,
                 clientName: link.clientName,
               ),
-              icon: const Icon(CupertinoIcons.folder_fill, size: 16),
-              label: const Text(
-                'Ish jildi (9 modul)',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-              ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: YanColors.primaryNavy,
+                backgroundColor: _AdvokatPalette.primaryBlue,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
+              child: const Row(
+                children: <Widget>[
+                  Spacer(),
+                  Icon(CupertinoIcons.folder_fill, size: 16),
+                  SizedBox(width: 8),
+                  Text(
+                    'Ish jildi (9 modul)',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Spacer(),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: Colors.white70,
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+          // Action Row: Ish jarayoni, Chat, Phone, Video
           Row(
             children: <Widget>[
               Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => CaseProgressStepperPage(
-                          advocateId: link.advocateId,
-                          clientId: link.clientId,
-                          peerName: peerName,
-                          isAdvocate: isAdvocateView,
+                child: SizedBox(
+                  height: 40,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => CaseProgressStepperPage(
+                            advocateId: link.advocateId,
+                            clientId: link.clientId,
+                            peerName: peerName,
+                            isAdvocate: isAdvocateView,
+                          ),
                         ),
+                      );
+                    },
+                    icon: const Icon(Icons.timeline_rounded, size: 15),
+                    label: const Text(
+                      'Ish jarayoni',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
                       ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: _AdvokatPalette.softBlue,
+                      foregroundColor: _AdvokatPalette.primaryNavy,
+                      side: const BorderSide(color: _AdvokatPalette.divider),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ValueListenableBuilder<Map<String, int>>(
+                  valueListenable: YanUnreadChatTracker.instance.unreadBySender,
+                  builder: (context, _, __) {
+                    final peerId =
+                        isAdvocateView ? link.clientId : link.advocateId;
+                    final unread =
+                        YanUnreadChatTracker.instance.countForSender(peerId);
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: <Widget>[
+                        SizedBox(
+                          width: double.infinity,
+                          height: 40,
+                          child: ElevatedButton.icon(
+                            onPressed: onOpenChat,
+                            icon: const Icon(
+                              CupertinoIcons.chat_bubble_text_fill,
+                              size: 15,
+                            ),
+                            label: const Text(
+                              'Chat',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _AdvokatPalette.primaryBlue,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (unread > 0)
+                          Positioned(
+                            top: -7,
+                            right: -5,
+                            child: IgnorePointer(
+                              child: UnreadCountBadge(
+                                count: unread,
+                                compact: true,
+                                borderColor: _AdvokatPalette.cardBackground,
+                              ),
+                            ),
+                          ),
+                      ],
                     );
                   },
-                  icon: const Icon(Icons.timeline_rounded, size: 15),
-                  label: const Text(
-                    'Ish jarayoni',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF102B50),
-                    side: const BorderSide(color: Color(0xFFBFDBFE)),
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
                 ),
               ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: onOpenChat,
-                  icon: const Icon(Icons.chat_bubble_rounded, size: 15),
-                  label: const Text(
-                    'Chat',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1677FF),
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+              const SizedBox(width: 8),
+              Material(
+                color: _AdvokatPalette.softBlue,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  onTap: () => onStartCall(false),
+                  borderRadius: BorderRadius.circular(12),
+                  child: const SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Icon(
+                      Icons.call_rounded,
+                      size: 18,
+                      color: _AdvokatPalette.primaryBlue,
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 7),
-              GestureDetector(
-                onTap: () => onStartCall(false),
-                child: Container(
-                  width: 40,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEBF4FF),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFDCEBFF)),
-                  ),
-                  child: const Icon(
-                    Icons.call_rounded,
-                    size: 18,
-                    color: Color(0xFF1677FF),
                   ),
                 ),
               ),
               const SizedBox(width: 6),
-              GestureDetector(
-                onTap: () => onStartCall(true),
-                child: Container(
-                  width: 40,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.videocam_rounded,
-                    size: 18,
-                    color: Colors.white,
+              Material(
+                color: _AdvokatPalette.successGreen,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  onTap: () => onStartCall(true),
+                  borderRadius: BorderRadius.circular(12),
+                  child: const SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Icon(
+                      Icons.videocam_rounded,
+                      size: 18,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
@@ -19635,7 +23266,6 @@ class _LinkedContractCard extends StatelessWidget {
     );
   }
 }
-
 
 /// Syncs the authenticated user's (especially Advocate's) entered profile fields
 /// to Supabase `profiles` (both `public_key` JSON envelope for zero-migration

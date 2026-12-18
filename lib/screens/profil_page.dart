@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -1028,6 +1029,7 @@ class _ProfilPageState extends State<ProfilPage> {
     if (deleted != true || !mounted) return;
 
     // Local cleanup after server confirmed permanent deletion
+    YanUnreadChatTracker.instance.clearAll();
     await setCurrentUserPresenceOffline();
     try {
       await PushNotificationService.instance.clearCurrentUserToken();
@@ -2387,27 +2389,74 @@ class _DeleteAccountPasswordDialog extends StatefulWidget {
 class _DeleteAccountPasswordDialogState
     extends State<_DeleteAccountPasswordDialog> {
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _otpController = TextEditingController();
+
+  // Step 0 = Parolni tasdiqlang, Step 1 = SMS kodni kiriting
+  int _step = 0;
   bool _obscurePassword = true;
-  bool _isDeleting = false;
+  bool _isSubmitting = false;
+  bool _isResendingSms = false;
+  int _resendCooldown = 0;
+  Timer? _cooldownTimer;
   String? _errorText;
+  String _verifiedPassword = '';
+  String _freshAccessToken = '';
+  String _normalizedPhone = '';
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _passwordController.dispose();
+    _otpController.dispose();
     super.dispose();
   }
 
-  String _friendlyDeleteError({int? status, String? code}) {
-    if (code == 'invalid_password') {
-      return 'Kiritilgan parol noto‘g‘ri. Iltimos, parolni tekshirib qaytadan urinib ko‘ring.';
+  String _normalizeUzPhone(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 9) return '998$digits';
+    if (digits.length == 12 && digits.startsWith('998')) return digits;
+    return digits;
+  }
+
+  String _resolveCurrentUserPhone() {
+    final user = Supabase.instance.client.auth.currentUser;
+    final candidates = <String>[
+      userProfile.value.phone,
+      (user?.userMetadata?['phone']?.toString() ?? ''),
+      (user?.phone ?? ''),
+    ];
+    for (final c in candidates) {
+      final norm = _normalizeUzPhone(c);
+      if (RegExp(r'^998\d{9}$').hasMatch(norm)) return norm;
     }
-    if (code == 'invalid_session' || code == 'missing_token' || status == 401) {
-      return 'Sessiya muddati tugagan. Iltimos, hisobdan chiqib qaytadan kiring va yana urinib ko‘ring.';
-    }
-    if (status == 429) {
-      return 'Juda ko‘p urinish amalga oshirildi. Bir necha daqiqadan so‘ng qaytadan urinib ko‘ring.';
-    }
-    return 'Hisobni o‘chirishda vaqtinchalik xatolik yuz berdi. Iltimos, birozdan so‘ng qaytadan urinib ko‘ring yoki YAN360 qo‘llab-quvvatlash xizmatiga murojaat qiling.';
+    final email = (user?.email ?? '').trim();
+    final match = RegExp(r'998\d{9}').firstMatch(email);
+    if (match != null) return match.group(0)!;
+    return '';
+  }
+
+  String _formatMaskedPhone(String normPhone) {
+    if (normPhone.length != 12) return '+$normPhone';
+    final code = normPhone.substring(3, 5);
+    final last2 = normPhone.substring(10, 12);
+    return '+998 $code *** ** $last2';
+  }
+
+  void _startCooldown([int seconds = 60]) {
+    _cooldownTimer?.cancel();
+    setState(() => _resendCooldown = seconds);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendCooldown <= 1) {
+        timer.cancel();
+        setState(() => _resendCooldown = 0);
+      } else {
+        setState(() => _resendCooldown -= 1);
+      }
+    });
   }
 
   Map<String, dynamic>? _tryDecodeJsonMap(dynamic raw) {
@@ -2422,7 +2471,107 @@ class _DeleteAccountPasswordDialogState
     return null;
   }
 
-  Future<void> _confirmAndDelete() async {
+  String _friendlyError({
+    int? status,
+    String? code,
+    String? serverMessage,
+  }) {
+    switch (code) {
+      case 'invalid_password':
+        return 'Kiritilgan parol noto‘g‘ri. Iltimos, parolni tekshirib qaytadan urinib ko‘ring.';
+      case 'invalid_otp':
+      case 'wrong_code':
+        return serverMessage ?? 'SMS tasdiqlash kodi noto‘g‘ri. Qaytadan tekshiring.';
+      case 'invalid_otp_format':
+        return '6 xonali SMS tasdiqlash kodini to‘liq kiriting.';
+      case 'otp_expired':
+        return 'SMS kodining amal qilish muddati tugagan. Yangi kod so‘rang.';
+      case 'otp_not_found':
+        return 'SMS tasdiqlash kodi topilmadi. Yangi kod yuboring.';
+      case 'otp_locked':
+        return 'Noto‘g‘ri urinishlar soni oshib ketdi. Yangi SMS kod so‘rang.';
+      case 'cooldown':
+      case 'rate_limited':
+        return serverMessage ??
+            'Juda ko‘p urinish amalga oshirildi. Biroz kutib qaytadan urinib ko‘ring.';
+      case 'invalid_session':
+      case 'missing_token':
+        return 'Sessiya muddati tugagan. Iltimos, hisobdan chiqib qaytadan kiring.';
+    }
+    if (status == 401 && (serverMessage == null || serverMessage.isEmpty)) {
+      return 'Sessiya muddati tugagan. Iltimos, hisobdan chiqib qaytadan kiring.';
+    }
+    if (status == 404) {
+      return 'Hisobni o‘chirish server funksiyasi hali ulanmagan (404).';
+    }
+    if (status == 429) {
+      return serverMessage ??
+          'Juda ko‘p urinish amalga oshirildi. Bir necha daqiqadan so‘ng qaytadan urinib ko‘ring.';
+    }
+    if (serverMessage != null && serverMessage.trim().isNotEmpty) {
+      return serverMessage.trim();
+    }
+    return 'Hisobni o‘chirishda vaqtinchalik xatolik yuz berdi. Iltimos, birozdan so‘ng qaytadan urinib ko‘ring.';
+  }
+
+  Future<bool> _sendDeleteSmsOtp(String phone) async {
+    final client = Supabase.instance.client;
+    try {
+      final response = await client.functions.invoke(
+        'sms-otp',
+        body: <String, dynamic>{
+          'action': 'send',
+          'phone': phone,
+          'purpose': 'delete_account',
+        },
+      );
+      final data = _tryDecodeJsonMap(response.data);
+      if (response.status == 200 && data?['sent'] == true) {
+        final cooldown = (data?['cooldown_seconds'] as num?)?.toInt() ?? 60;
+        _startCooldown(cooldown);
+        return true;
+      }
+      if (mounted) {
+        setState(() {
+          _errorText = _friendlyError(
+            status: response.status,
+            code: data?['code']?.toString(),
+            serverMessage: data?['error']?.toString(),
+          );
+        });
+      }
+      return false;
+    } on FunctionException catch (e) {
+      debugPrint('Delete SMS OTP FunctionException (${e.status}): ${e.details}');
+      final details = _tryDecodeJsonMap(e.details);
+      final retryAfter = (details?['retry_after_seconds'] as num?)?.toInt();
+      if (retryAfter != null && retryAfter > 0 && mounted) {
+        _startCooldown(retryAfter);
+      }
+      if (mounted) {
+        setState(() {
+          _errorText = _friendlyError(
+            status: e.status,
+            code: details?['code']?.toString(),
+            serverMessage: details?['error']?.toString(),
+          );
+        });
+      }
+      return false;
+    } catch (e) {
+      debugPrint('Delete SMS OTP network error: $e');
+      if (mounted) {
+        setState(() {
+          _errorText =
+              'SMS yuborishda internet aloqasi uzildi. Aloqani tekshirib qaytadan urinib ko‘ring.';
+        });
+      }
+      return false;
+    }
+  }
+
+  /// Step 1: Verify current password, then automatically send SMS OTP
+  Future<void> _verifyPasswordAndSendSms() async {
     final password = _passwordController.text;
     if (password.trim().length < 6) {
       setState(() {
@@ -2433,7 +2582,7 @@ class _DeleteAccountPasswordDialogState
 
     FocusScope.of(context).unfocus();
     setState(() {
-      _isDeleting = true;
+      _isSubmitting = true;
       _errorText = null;
     });
 
@@ -2441,13 +2590,13 @@ class _DeleteAccountPasswordDialogState
     final currentEmail = (client.auth.currentUser?.email ?? '').trim();
     if (currentEmail.isEmpty) {
       setState(() {
-        _isDeleting = false;
+        _isSubmitting = false;
         _errorText = 'Sessiya topilmadi. Qaytadan tizimga kiring.';
       });
       return;
     }
 
-    // Step A: Verify password directly with Supabase Auth first and get a fresh JWT
+    // 1a. Verify password directly with Supabase Auth & obtain fresh Bearer JWT
     String accessToken = client.auth.currentSession?.accessToken ?? '';
     try {
       final authRes = await client.auth.signInWithPassword(
@@ -2456,10 +2605,10 @@ class _DeleteAccountPasswordDialogState
       );
       accessToken = authRes.session?.accessToken ?? accessToken;
     } on AuthException catch (e) {
-      debugPrint('Account deletion auth check failed: ${e.message}');
+      debugPrint('Account deletion password check failed: ${e.message}');
       if (!mounted) return;
       setState(() {
-        _isDeleting = false;
+        _isSubmitting = false;
         _errorText =
             'Kiritilgan parol noto‘g‘ri. Iltimos, parolni tekshirib qaytadan urinib ko‘ring.';
       });
@@ -2468,21 +2617,87 @@ class _DeleteAccountPasswordDialogState
       debugPrint('Account deletion auth network error: $e');
       if (!mounted) return;
       setState(() {
-        _isDeleting = false;
+        _isSubmitting = false;
         _errorText =
             'Internet aloqasi uzilgan. Aloqani tekshirib, qaytadan urinib ko‘ring.';
       });
       return;
     }
 
-    // Step B: Call account deletion Edge Function with the fresh Bearer JWT
+    // 1b. Resolve user's phone & send SMS OTP
+    final phone = _resolveCurrentUserPhone();
+    if (phone.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorText =
+            'Hisobga biriktirilgan telefon raqami topilmadi. Profil sozlamalarini tekshiring.';
+      });
+      return;
+    }
+
+    final sent = await _sendDeleteSmsOtp(phone);
+    if (!mounted) return;
+    if (sent) {
+      setState(() {
+        _verifiedPassword = password;
+        _freshAccessToken = accessToken;
+        _normalizedPhone = phone;
+        _step = 1;
+        _isSubmitting = false;
+        _errorText = null;
+      });
+    } else {
+      setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _resendSmsCode() async {
+    if (_isResendingSms || _resendCooldown > 0 || _normalizedPhone.isEmpty) {
+      return;
+    }
+    setState(() {
+      _isResendingSms = true;
+      _errorText = null;
+    });
+    await _sendDeleteSmsOtp(_normalizedPhone);
+    if (mounted) {
+      setState(() => _isResendingSms = false);
+    }
+  }
+
+  /// Step 2: Verify SMS OTP + Password on server & permanently delete account
+  Future<void> _confirmOtpAndDelete() async {
+    final otpCode = _otpController.text.replaceAll(RegExp(r'\D'), '');
+    if (otpCode.length != 6) {
+      setState(() {
+        _errorText = 'SMS orqali kelgan 6 xonali kodni to‘liq kiriting.';
+      });
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+
+    final client = Supabase.instance.client;
+    final token = _freshAccessToken.isNotEmpty
+        ? _freshAccessToken
+        : (client.auth.currentSession?.accessToken ?? '');
+
     try {
       final response = await client.functions.invoke(
         'delete-my-account',
-        headers: accessToken.isNotEmpty
-            ? <String, String>{'Authorization': 'Bearer $accessToken'}
+        headers: token.isNotEmpty
+            ? <String, String>{'Authorization': 'Bearer $token'}
             : null,
-        body: <String, dynamic>{'password': password},
+        body: <String, dynamic>{
+          'password': _verifiedPassword,
+          'otp_code': otpCode,
+          'phone': _normalizedPhone,
+        },
       );
 
       final data = _tryDecodeJsonMap(response.data);
@@ -2497,10 +2712,11 @@ class _DeleteAccountPasswordDialogState
       );
       if (!mounted) return;
       setState(() {
-        _isDeleting = false;
-        _errorText = _friendlyDeleteError(
+        _isSubmitting = false;
+        _errorText = _friendlyError(
           status: response.status,
           code: data?['code']?.toString(),
+          serverMessage: data?['error']?.toString(),
         );
       });
     } on FunctionException catch (e) {
@@ -2510,17 +2726,18 @@ class _DeleteAccountPasswordDialogState
       final detailsMap = _tryDecodeJsonMap(e.details);
       if (!mounted) return;
       setState(() {
-        _isDeleting = false;
-        _errorText = _friendlyDeleteError(
+        _isSubmitting = false;
+        _errorText = _friendlyError(
           status: e.status,
           code: detailsMap?['code']?.toString(),
+          serverMessage: detailsMap?['error']?.toString(),
         );
       });
     } catch (e) {
       debugPrint('Account deletion network error: $e');
       if (!mounted) return;
       setState(() {
-        _isDeleting = false;
+        _isSubmitting = false;
         _errorText =
             'Internet aloqasi uzilgan. Aloqani tekshirib, qaytadan urinib ko‘ring.';
       });
@@ -2529,6 +2746,8 @@ class _DeleteAccountPasswordDialogState
 
   @override
   Widget build(BuildContext context) {
+    final isOtpStep = _step == 1;
+
     return Dialog(
       backgroundColor: YanColors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -2539,6 +2758,7 @@ class _DeleteAccountPasswordDialogState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
+            // Step indicator + title
             Row(
               children: <Widget>[
                 Container(
@@ -2548,78 +2768,176 @@ class _DeleteAccountPasswordDialogState
                     color: const Color(0xFFFEF2F2),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(
-                    CupertinoIcons.lock_shield_fill,
-                    color: Color(0xFFDC2626),
+                  child: Icon(
+                    isOtpStep
+                        ? CupertinoIcons.chat_bubble_text_fill
+                        : CupertinoIcons.lock_shield_fill,
+                    color: const Color(0xFFDC2626),
                     size: 20,
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'Parolni tasdiqlang',
-                    style: TextStyle(
-                      color: YanColors.primaryNavy,
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w800,
-                    ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        isOtpStep ? 'SMS kodni tasdiqlang' : 'Parolni tasdiqlang',
+                        style: const TextStyle(
+                          color: YanColors.primaryNavy,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isOtpStep ? '2-qadam / 2 • Yakuniy tasdiqlash' : '1-qadam / 2 • Hisob paroli',
+                        style: const TextStyle(
+                          color: YanColors.mutedText,
+                          fontSize: 11.8,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Hisobingizni butunlay o‘chirishni tasdiqlash uchun amaldagi parolingizni kiriting:',
-              style: TextStyle(
-                color: YanColors.mutedText,
-                fontSize: 13.2,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 14),
-            CupertinoTextField(
-              controller: _passwordController,
-              obscureText: _obscurePassword,
-              enabled: !_isDeleting,
-              autofocus: true,
-              placeholder: 'Hisob paroli',
-              placeholderStyle: const TextStyle(
-                color: YanColors.subtleText,
-                fontSize: 14,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
-              style: const TextStyle(
-                color: YanColors.primaryNavy,
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-              ),
-              decoration: BoxDecoration(
-                color: YanColors.lightBlue.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(
-                  color: _errorText != null
-                      ? const Color(0xFFDC2626)
-                      : YanColors.border,
+
+            if (!isOtpStep) ...<Widget>[
+              const Text(
+                'Hisobingizni butunlay o‘chirish uchun avval amaldagi parolingizni kiriting. So‘ng telefon raqamingizga SMS tasdiqlash kodi yuboriladi:',
+                style: TextStyle(
+                  color: YanColors.mutedText,
+                  fontSize: 13.0,
+                  height: 1.42,
                 ),
               ),
-              suffix: GestureDetector(
-                onTap: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Icon(
-                    _obscurePassword
-                        ? CupertinoIcons.eye
-                        : CupertinoIcons.eye_slash,
-                    size: 19,
-                    color: YanColors.mutedText,
+              const SizedBox(height: 14),
+              CupertinoTextField(
+                controller: _passwordController,
+                obscureText: _obscurePassword,
+                enabled: !_isSubmitting,
+                autofocus: true,
+                placeholder: 'Hisob paroli',
+                placeholderStyle: const TextStyle(
+                  color: YanColors.subtleText,
+                  fontSize: 14,
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 12,
+                ),
+                style: const TextStyle(
+                  color: YanColors.primaryNavy,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                decoration: BoxDecoration(
+                  color: YanColors.lightBlue.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: _errorText != null
+                        ? const Color(0xFFDC2626)
+                        : YanColors.border,
+                  ),
+                ),
+                suffix: GestureDetector(
+                  onTap: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Icon(
+                      _obscurePassword
+                          ? CupertinoIcons.eye
+                          : CupertinoIcons.eye_slash,
+                      size: 19,
+                      color: YanColors.mutedText,
+                    ),
+                  ),
+                ),
+                onSubmitted: (_) {
+                  if (!_isSubmitting) _verifyPasswordAndSendSms();
+                },
+              ),
+            ] else ...<Widget>[
+              Text(
+                '${_formatMaskedPhone(_normalizedPhone)} raqamiga yuborilgan 6 xonali SMS tasdiqlash kodini kiriting. Tasdiqlangach hisobingiz avtomatik o‘chiriladi:',
+                style: const TextStyle(
+                  color: YanColors.mutedText,
+                  fontSize: 13.0,
+                  height: 1.42,
+                ),
+              ),
+              const SizedBox(height: 14),
+              CupertinoTextField(
+                controller: _otpController,
+                enabled: !_isSubmitting,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                textAlign: TextAlign.center,
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly,
+                ],
+                placeholder: '• • • • • •',
+                placeholderStyle: const TextStyle(
+                  color: YanColors.subtleText,
+                  fontSize: 18,
+                  letterSpacing: 6,
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 13,
+                ),
+                style: const TextStyle(
+                  color: YanColors.primaryNavy,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: YanColors.lightBlue.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: _errorText != null
+                        ? const Color(0xFFDC2626)
+                        : YanColors.border,
+                  ),
+                ),
+                onSubmitted: (_) {
+                  if (!_isSubmitting) _confirmOtpAndDelete();
+                },
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: GestureDetector(
+                  onTap: (_resendCooldown > 0 || _isResendingSms || _isSubmitting)
+                      ? null
+                      : _resendSmsCode,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      _isResendingSms
+                          ? 'SMS yuborilmoqda...'
+                          : _resendCooldown > 0
+                          ? 'Kodni qayta yuborish (${_resendCooldown}s)'
+                          : 'Kodni qayta yuborish',
+                      style: TextStyle(
+                        color: (_resendCooldown > 0 || _isResendingSms)
+                            ? YanColors.mutedText
+                            : YanColors.primaryBlue,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ),
-              onSubmitted: (_) {
-                if (!_isDeleting) _confirmAndDelete();
-              },
-            ),
+            ],
+
             if (_errorText != null) ...<Widget>[
               const SizedBox(height: 10),
               Container(
@@ -2650,7 +2968,7 @@ class _DeleteAccountPasswordDialogState
               children: <Widget>[
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: _isDeleting
+                    onPressed: _isSubmitting
                         ? null
                         : () => Navigator.of(context).pop(false),
                     style: OutlinedButton.styleFrom(
@@ -2670,9 +2988,15 @@ class _DeleteAccountPasswordDialogState
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: _isDeleting ? null : _confirmAndDelete,
+                    onPressed: _isSubmitting
+                        ? null
+                        : (isOtpStep
+                              ? _confirmOtpAndDelete
+                              : _verifyPasswordAndSendSms),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFDC2626),
+                      backgroundColor: isOtpStep
+                          ? const Color(0xFFDC2626)
+                          : YanColors.primaryBlue,
                       foregroundColor: Colors.white,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -2680,7 +3004,7 @@ class _DeleteAccountPasswordDialogState
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    child: _isDeleting
+                    child: _isSubmitting
                         ? const SizedBox(
                             width: 18,
                             height: 18,
@@ -2689,9 +3013,9 @@ class _DeleteAccountPasswordDialogState
                               color: Colors.white,
                             ),
                           )
-                        : const Text(
-                            'O‘chirish',
-                            style: TextStyle(fontWeight: FontWeight.w800),
+                        : Text(
+                            isOtpStep ? 'O‘chirish' : 'SMS yuborish',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
                           ),
                   ),
                 ),
