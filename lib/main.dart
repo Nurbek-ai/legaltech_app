@@ -20591,6 +20591,7 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   List<LawyerDirectoryProfile> _realClients = <LawyerDirectoryProfile>[];
+  Set<String> _chatSenderNormIds = <String>{};
   Timer? _liveDeadlineTicker;
 
   static const List<String> _categoryTabs = <String>[
@@ -20626,10 +20627,30 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
   Future<void> _fetchRealClientsFromSupabase() async {
     if (mounted) setState(() => _isLoadingClients = true);
     try {
+      final authId = Supabase.instance.client.auth.currentUser?.id ?? '';
+      final senderIds = <String>{};
+      if (authId.isNotEmpty) {
+        try {
+          final msgRows = await Supabase.instance.client
+              .from('chat_messages')
+              .select('sender_id')
+              .eq('receiver_id', authId)
+              .order('sent_at', ascending: false)
+              .limit(120);
+          for (final row in msgRows) {
+            final sid = (row['sender_id']?.toString() ?? '').trim();
+            if (sid.isNotEmpty &&
+                !YanRoleDataCatalog.isSameParticipant(sid, authId)) {
+              senderIds.add(sid.toLowerCase());
+            }
+          }
+        } catch (_) {}
+      }
+
       final rows = await Supabase.instance.client
           .from('profiles')
           .select()
-          .eq('role', 'client');
+          .inFilter('role', const <String>['client', 'oddiy', 'mijoz']);
 
       final parsed = <LawyerDirectoryProfile>[];
       for (final item in rows) {
@@ -20691,7 +20712,10 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
         }
       }
       if (mounted) {
-        setState(() => _realClients = parsed);
+        setState(() {
+          _realClients = parsed;
+          _chatSenderNormIds = senderIds;
+        });
       }
     } catch (_) {
     } finally {
@@ -21142,41 +21166,91 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
               b.clientPhone.toLowerCase().contains(q);
         }).toList(growable: false);
 
-        return ValueListenableBuilder<List<AdvocateClientLink>>(
-          valueListenable: ContractLinkRepository.instance.links,
-          builder: (context, allLinks, _) {
-            final myLinkedAll = allLinks.where((l) {
-              if (!l.isActive || effectiveAdvId.isEmpty) return false;
+        return ValueListenableBuilder<List<ContractInvitation>>(
+          valueListenable: ContractLinkRepository.instance.invitations,
+          builder: (context, allInvitations, _) {
+            final myPendingInvitesAll = allInvitations.where((inv) {
+              if (!inv.isPending || effectiveAdvId.isEmpty) return false;
               return YanRoleDataCatalog.isSameParticipant(
-                l.advocateId,
+                inv.advocateId,
                 effectiveAdvId,
               );
             }).toList(growable: false);
 
-            final filteredLinked = myLinkedAll.where((l) {
+            final filteredPendingInvites = myPendingInvitesAll.where((inv) {
               if (_statusFilter == 'completed') return false;
               if (q.isEmpty) return true;
-              return l.clientName.toLowerCase().contains(q) ||
-                  l.clientId.toLowerCase().contains(q) ||
-                  l.advocateId.toLowerCase().contains(q);
+              return inv.clientName.toLowerCase().contains(q) ||
+                  inv.clientId.toLowerCase().contains(q) ||
+                  inv.caseSummary.toLowerCase().contains(q);
             }).toList(growable: false);
 
-            // Real summary stats for Barchasi
-            final activeCount =
-                myLinkedAll.length +
-                myConsultsAll.where((b) => !b.isExpired(now)).length +
-                allArizaOrders
-                    .where((o) => !o.isEffectivelyCompleted(now))
-                    .length;
-            final completedCount =
-                myConsultsAll.where((b) => b.isExpired(now)).length +
-                allArizaOrders
-                    .where((o) => o.isEffectivelyCompleted(now))
-                    .length;
-            final totalRecordsCount =
-                myLinkedAll.length +
-                myConsultsAll.length +
-                allArizaOrders.length;
+            return ValueListenableBuilder<Map<String, int>>(
+              valueListenable: YanUnreadChatTracker.instance.unreadBySender,
+              builder: (context, unreadMap, _) {
+                return ValueListenableBuilder<List<AdvocateClientLink>>(
+                  valueListenable: ContractLinkRepository.instance.links,
+                  builder: (context, allLinks, _) {
+                    final myLinkedAll = allLinks.where((l) {
+                      if (!l.isActive || effectiveAdvId.isEmpty) return false;
+                      return YanRoleDataCatalog.isSameParticipant(
+                        l.advocateId,
+                        effectiveAdvId,
+                      );
+                    }).toList(growable: false);
+
+                    final filteredLinked = myLinkedAll.where((l) {
+                      if (_statusFilter == 'completed') return false;
+                      if (q.isEmpty) return true;
+                      return l.clientName.toLowerCase().contains(q) ||
+                          l.clientId.toLowerCase().contains(q) ||
+                          l.advocateId.toLowerCase().contains(q);
+                    }).toList(growable: false);
+
+                    final filteredRealClients = _realClients.where((c) {
+                      if (q.isEmpty) return true;
+                      return c.fullName.toLowerCase().contains(q) ||
+                          c.phone.toLowerCase().contains(q) ||
+                          c.id.toLowerCase().contains(q);
+                    }).toList()
+                      ..sort((a, b) {
+                        final aUnread =
+                            YanUnreadChatTracker.instance.countForSender(a.id);
+                        final bUnread =
+                            YanUnreadChatTracker.instance.countForSender(b.id);
+                        if (aUnread != bUnread) return bUnread.compareTo(aUnread);
+                        final aChatted =
+                            _chatSenderNormIds.contains(a.id.toLowerCase()) ? 1 : 0;
+                        final bChatted =
+                            _chatSenderNormIds.contains(b.id.toLowerCase()) ? 1 : 0;
+                        if (aChatted != bChatted) return bChatted.compareTo(aChatted);
+                        return a.fullName.compareTo(b.fullName);
+                      });
+
+                    // Real summary stats for Barchasi
+                    final activeCount =
+                        myLinkedAll.length +
+                        myPendingInvitesAll.length +
+                        myConsultsAll.where((b) => !b.isExpired(now)).length +
+                        allArizaOrders
+                            .where((o) => !o.isEffectivelyCompleted(now))
+                            .length;
+                    final completedCount =
+                        myConsultsAll.where((b) => b.isExpired(now)).length +
+                        allArizaOrders
+                            .where((o) => o.isEffectivelyCompleted(now))
+                            .length;
+                    final totalRecordsCount =
+                        _realClients.length >
+                                (myLinkedAll.length +
+                                    myPendingInvitesAll.length +
+                                    myConsultsAll.length +
+                                    allArizaOrders.length)
+                            ? _realClients.length
+                            : (myLinkedAll.length +
+                                myPendingInvitesAll.length +
+                                myConsultsAll.length +
+                                allArizaOrders.length);
 
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: SystemUiOverlayStyle.dark,
@@ -21293,7 +21367,7 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
                                 : tab == 'Ariza yozdirish'
                                 ? 'Ariza yozdirish (${allArizaOrders.length})'
                                 : tab == 'Shartnomalar'
-                                ? 'Shartnomalar (${myLinkedAll.length})'
+                                ? 'Shartnomalar (${myLinkedAll.length + myPendingInvitesAll.length})'
                                 : tab;
                             return Padding(
                               padding: const EdgeInsets.only(right: 8),
@@ -21474,9 +21548,11 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
                                 ..._buildBarchasiOverview(
                                   context: context,
                                   now: now,
+                                  pendingInvites: filteredPendingInvites,
                                   consults: filteredConsults,
                                   arizaOrders: filteredArizaOrders,
                                   linkedClients: filteredLinked,
+                                  realClients: filteredRealClients,
                                   totalCount: totalRecordsCount,
                                   activeCount: activeCount,
                                   completedCount: completedCount,
@@ -21497,6 +21573,7 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
                               else
                                 ..._buildShartnomalarSection(
                                   context: context,
+                                  pendingInvites: filteredPendingInvites,
                                   linkedClients: filteredLinked,
                                 ),
                             ],
@@ -21508,6 +21585,10 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
                 ),
               ),
             );
+                  },
+                );
+              },
+            );
           },
         );
       },
@@ -21517,9 +21598,11 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
   List<Widget> _buildBarchasiOverview({
     required BuildContext context,
     required DateTime now,
+    required List<ContractInvitation> pendingInvites,
     required List<ConsultationBooking> consults,
     required List<ArizaOrderItem> arizaOrders,
     required List<AdvocateClientLink> linkedClients,
+    required List<LawyerDirectoryProfile> realClients,
     required int totalCount,
     required int activeCount,
     required int completedCount,
@@ -21563,6 +21646,23 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
       ),
     );
     widgets.add(const SizedBox(height: 18));
+
+    if (pendingInvites.isNotEmpty) {
+      widgets.add(
+        _ClientSectionHeader(
+          icon: Icons.mark_email_unread_outlined,
+          title: 'Kutilayotgan shartnoma takliflari',
+          count: pendingInvites.length,
+          onTapAction: () =>
+              setState(() => _selectedCategoryFilter = 'Shartnomalar'),
+        ),
+      );
+      widgets.add(const SizedBox(height: 10));
+      widgets.addAll(
+        pendingInvites.map((inv) => _buildPendingInviteCard(context, inv)),
+      );
+      widgets.add(const SizedBox(height: 14));
+    }
 
     if (consults.isNotEmpty) {
       widgets.add(
@@ -21614,7 +21714,28 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
       );
     }
 
-    if (consults.isEmpty && arizaOrders.isEmpty && linkedClients.isEmpty) {
+    if (realClients.isNotEmpty) {
+      if (linkedClients.isNotEmpty || consults.isNotEmpty || arizaOrders.isNotEmpty || pendingInvites.isNotEmpty) {
+        widgets.add(const SizedBox(height: 14));
+      }
+      widgets.add(
+        _ClientSectionHeader(
+          icon: CupertinoIcons.person_2,
+          title: 'Mijozlar va yangi yozishmalar',
+          count: realClients.length,
+        ),
+      );
+      widgets.add(const SizedBox(height: 10));
+      widgets.addAll(
+        realClients.map((clientPeer) => _buildRegisteredClientCard(context, clientPeer)),
+      );
+    }
+
+    if (pendingInvites.isEmpty &&
+        consults.isEmpty &&
+        arizaOrders.isEmpty &&
+        linkedClients.isEmpty &&
+        realClients.isEmpty) {
       if (_isLoadingClients) {
         widgets.add(
           const Padding(
@@ -22120,9 +22241,10 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
 
   List<Widget> _buildShartnomalarSection({
     required BuildContext context,
+    required List<ContractInvitation> pendingInvites,
     required List<AdvocateClientLink> linkedClients,
   }) {
-    if (linkedClients.isEmpty) {
+    if (pendingInvites.isEmpty && linkedClients.isEmpty) {
       return <Widget>[
         _EnterpriseEmptyStateCard(
           icon: Icons.handshake_outlined,
@@ -22130,19 +22252,348 @@ class _ClientsDirectoryRoleViewState extends State<_ClientsDirectoryRoleView> {
               ? 'Qidiruv bo‘yicha shartnomali mijoz topilmadi'
               : 'Hozircha shartnomali mijozlar yo‘q',
           subtitle:
-              'Chatda shartnoma taklifi tasdiqlanganda mijoz avtomatik shu ro‘yxatga qo‘shiladi.',
+              'Mijoz shartnoma taklifi yuborganda yoki tasdiqlanganda avtomatik shu ro‘yxatga qo‘shiladi.',
         ),
       ];
     }
     return <Widget>[
-      _ClientSectionHeader(
-        icon: Icons.handshake_outlined,
-        title: 'Shartnomali mijozlar',
-        count: linkedClients.length,
-      ),
-      const SizedBox(height: 10),
-      ...linkedClients.map((l) => _buildContractClientCard(context, l)),
+      if (pendingInvites.isNotEmpty) ...<Widget>[
+        _ClientSectionHeader(
+          icon: Icons.mark_email_unread_outlined,
+          title: 'Kutilayotgan shartnoma takliflari',
+          count: pendingInvites.length,
+        ),
+        const SizedBox(height: 10),
+        ...pendingInvites.map((inv) => _buildPendingInviteCard(context, inv)),
+        const SizedBox(height: 14),
+      ],
+      if (linkedClients.isNotEmpty) ...<Widget>[
+        _ClientSectionHeader(
+          icon: Icons.handshake_outlined,
+          title: 'Shartnomali mijozlar',
+          count: linkedClients.length,
+        ),
+        const SizedBox(height: 10),
+        ...linkedClients.map((l) => _buildContractClientCard(context, l)),
+      ],
     ];
+  }
+
+  Widget _buildPendingInviteCard(
+    BuildContext context,
+    ContractInvitation inv,
+  ) {
+    final matched = _findClientProfile(inv.clientId);
+    final peer = LawyerDirectoryProfile(
+      id: inv.clientId,
+      fullName: inv.clientName.isEmpty
+          ? (matched?.fullName ?? 'Yangi Mijoz')
+          : inv.clientName,
+      avatarBase64: matched?.avatarBase64 ?? '',
+      avatarUrl: matched?.avatarUrl ?? '',
+      title: 'Shartnoma taklifi',
+      region: matched?.region ?? 'O‘zbekiston',
+      specialization: 'Shartnoma taklifi kutilmoqda',
+      experienceYears: 1,
+      rating: 5.0,
+      feedbackCount: 1,
+      wonCasesCount: 0,
+      consultationPriceUzs: 0,
+      contractMonthlyNote: 'Kutilmoqda',
+      licenseNumber: inv.id,
+      phone: matched?.phone ?? '+998',
+      assistantName: '-',
+      assistantRole: '',
+      assistantPhone: '',
+      bio: inv.caseSummary,
+      feedbacks: const <LawyerFeedbackItem>[],
+      isOnline: matched?.isOnline ?? false,
+    );
+    final unread = YanUnreadChatTracker.instance.countForSender(inv.clientId);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: _AdvokatPalette.warningAmber.withValues(alpha: 0.55),
+          width: 1.2,
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x0A142033),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              _LawyerAvatarPortrait(
+                initials: peer.initials,
+                avatarBase64: peer.avatarBase64,
+                avatarUrl: peer.avatarUrl,
+                isOnline: peer.isOnline,
+                size: 46,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      peer.fullName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: _AdvokatPalette.primaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    const Text(
+                      'Yangi shartnoma taklifi yuborildi',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _AdvokatPalette.warningAmber,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: _AdvokatPalette.softAmber,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text(
+                  '● Kutilmoqda',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _AdvokatPalette.warningAmber,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (inv.caseSummary.trim().isNotEmpty) ...<Widget>[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: _AdvokatPalette.mainBackground,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                inv.caseSummary.trim(),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: _AdvokatPalette.primaryText,
+                  height: 1.38,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              SizedBox(
+                width: double.infinity,
+                height: 42,
+                child: ElevatedButton.icon(
+                  onPressed: () => _openClientChat(context, peer),
+                  icon: const Icon(
+                    CupertinoIcons.chat_bubble_text_fill,
+                    size: 16,
+                  ),
+                  label: const Text(
+                    'Chatni ochish va tasdiqlash',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _AdvokatPalette.primaryBlue,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+              if (unread > 0)
+                Positioned(
+                  top: -7,
+                  right: -5,
+                  child: IgnorePointer(
+                    child: UnreadCountBadge(
+                      count: unread,
+                      compact: true,
+                      borderColor: _AdvokatPalette.cardBackground,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRegisteredClientCard(
+    BuildContext context,
+    LawyerDirectoryProfile clientPeer,
+  ) {
+    final unread = YanUnreadChatTracker.instance.countForSender(clientPeer.id);
+    final hasChatted = _chatSenderNormIds.contains(clientPeer.id.toLowerCase());
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _AdvokatPalette.cardBackground,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: unread > 0
+              ? _AdvokatPalette.primaryBlue.withValues(alpha: 0.45)
+              : _AdvokatPalette.divider,
+          width: unread > 0 ? 1.3 : 1,
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x08142033),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: <Widget>[
+          _LawyerAvatarPortrait(
+            initials: clientPeer.initials,
+            avatarBase64: clientPeer.avatarBase64,
+            avatarUrl: clientPeer.avatarUrl,
+            isOnline: clientPeer.isOnline,
+            size: 46,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  clientPeer.fullName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: _AdvokatPalette.primaryText,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  unread > 0
+                      ? 'Yangi xabar keldi'
+                      : hasChatted
+                      ? 'Yozishma mavjud'
+                      : clientPeer.isOnline
+                      ? 'Onlayn • Mijoz'
+                      : 'Mijoz',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: unread > 0
+                        ? _AdvokatPalette.primaryBlue
+                        : clientPeer.isOnline
+                        ? _AdvokatPalette.successGreen
+                        : _AdvokatPalette.secondaryText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: _AdvokatPalette.softBlue,
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              onTap: () =>
+                  _openClientChat(context, clientPeer, callMode: 'audio'),
+              borderRadius: BorderRadius.circular(11),
+              child: const SizedBox(
+                width: 38,
+                height: 38,
+                child: Icon(
+                  Icons.call_rounded,
+                  size: 18,
+                  color: _AdvokatPalette.primaryBlue,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              SizedBox(
+                height: 38,
+                child: ElevatedButton.icon(
+                  onPressed: () => _openClientChat(context, clientPeer),
+                  icon: const Icon(
+                    CupertinoIcons.chat_bubble_text_fill,
+                    size: 14,
+                  ),
+                  label: const Text(
+                    'Xabar',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _AdvokatPalette.primaryBlue,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                ),
+              ),
+              if (unread > 0)
+                Positioned(
+                  top: -7,
+                  right: -5,
+                  child: IgnorePointer(
+                    child: UnreadCountBadge(
+                      count: unread,
+                      compact: true,
+                      borderColor: _AdvokatPalette.cardBackground,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildContractClientCard(
