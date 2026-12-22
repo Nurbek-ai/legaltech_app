@@ -163,6 +163,27 @@ class CrmRepository {
         }
       }
 
+      // 2b. Shared team case fallback: if this advocate is an accepted team
+      // member on a shared client's Case Folder, RLS already scopes this query
+      // strictly to contracts the user has access to.
+      if (cleanClientId != null) {
+        final bySharedClient = await _db
+            .from('crm_contracts_summary')
+            .select()
+            .eq('client_id', cleanClientId)
+            .order('created_at', ascending: false)
+            .limit(1)
+            .maybeSingle();
+        if (bySharedClient != null) {
+          return (
+            contract: CrmContract.fromJson(
+              Map<String, dynamic>.from(bySharedClient),
+            ),
+            error: null,
+          );
+        }
+      }
+
       // 3. Auto-create only if current user has contract-creation rights (advocate)
       if (!currentPermissions.canEditContract) {
         return (contract: null, error: 'Advokat hali ish jildini ochmagan.');

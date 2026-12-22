@@ -833,36 +833,45 @@ class _ProfilPageState extends State<ProfilPage> {
                                         label: 'Hisobdan chiqish',
                                         icon: CupertinoIcons.square_arrow_right,
                                         isDestructive: true,
-                                        onPressed: () async {
-                                          await setCurrentUserPresenceOffline();
-                                          try {
-                                            await PushNotificationService
-                                                .instance
-                                                .clearCurrentUserToken();
-                                          } catch (_) {}
-                                          E2eeService.instance
-                                              .clearSessionCache();
-                                          try {
-                                            await Supabase.instance.client.auth
-                                                .signOut();
-                                          } catch (_) {}
-                                          userProfile.value =
-                                              const UserProfileData();
-                                          if (!context.mounted) return;
-                                          Navigator.of(context)
-                                              .pushAndRemoveUntil(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) =>
-                                                  const IntroScreen(),
-                                            ),
-                                            (_) => false,
-                                          );
-                                        },
+                                        onPressed: () => _confirmAndSignOut(),
                                       ),
                                     ),
                                   ],
                                 ),
                                 const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: TextButton.icon(
+                                    onPressed: _startChangePasswordFlow,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: YanColors.primaryBlue,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 11,
+                                        horizontal: 14,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(13),
+                                        side: BorderSide(
+                                          color: YanColors.primaryBlue
+                                              .withValues(alpha: 0.28),
+                                        ),
+                                      ),
+                                      backgroundColor: YanColors.lightBlue,
+                                    ),
+                                    icon: const Icon(
+                                      CupertinoIcons.lock_rotation,
+                                      size: 16,
+                                    ),
+                                    label: const Text(
+                                      'Parolni o‘zgartirish',
+                                      style: TextStyle(
+                                        fontSize: 13.2,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
                                 SizedBox(
                                   width: double.infinity,
                                   child: TextButton.icon(
@@ -973,6 +982,103 @@ class _ProfilPageState extends State<ProfilPage> {
   }
 
   /// Step 1 of 2: Show clear irreversible-deletion reminder before asking for password.
+  Future<void> _confirmAndSignOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Hisobdan chiqish',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: YanColors.primaryNavy,
+          ),
+        ),
+        content: const Text(
+          'Haqiqatdan ham hisobdan chiqmoqchimisiz?',
+          style: TextStyle(fontSize: 14, height: 1.4),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text(
+              'Yo‘q',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(11),
+              ),
+            ),
+            child: const Text(
+              'Ha',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await YanSingleDeviceGuard.instance.clearActiveDeviceSession();
+      await YanLocalSessionStore.clearSavedPin();
+    } catch (_) {}
+    await setCurrentUserPresenceOffline();
+    try {
+      await PushNotificationService.instance.clearCurrentUserToken();
+    } catch (_) {}
+    E2eeService.instance.clearSessionCache();
+    YanUnreadChatTracker.instance.clearAll();
+    try {
+      await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
+    } catch (_) {
+      try {
+        await Supabase.instance.client.auth.signOut();
+      } catch (_) {}
+    }
+    userProfile.value = const UserProfileData();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const IntroScreen()),
+      (_) => false,
+    );
+  }
+
+  Future<void> _startChangePasswordFlow() async {
+    final session = Supabase.instance.client.auth.currentSession;
+    if (session == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Parolni o‘zgartirish uchun avval tizimga kiring.'),
+        ),
+      );
+      return;
+    }
+
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _ChangePasswordDialog(),
+    );
+    if (changed == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Color(0xFF16A36A),
+          content: Text('Hisob paroli muvaffaqiyatli o‘zgartirildi!'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
   Future<void> _startDeleteAccountFlow() async {
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) {
@@ -3024,6 +3130,442 @@ class _DeleteAccountPasswordDialogState
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ChangePasswordDialog extends StatefulWidget {
+  const _ChangePasswordDialog();
+
+  @override
+  State<_ChangePasswordDialog> createState() => _ChangePasswordDialogState();
+}
+
+class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
+  final TextEditingController _currentPwdCtrl = TextEditingController();
+  final TextEditingController _otpCtrl = TextEditingController();
+  final TextEditingController _newPwdCtrl = TextEditingController();
+  final TextEditingController _confirmPwdCtrl = TextEditingController();
+
+  bool _step2SmsAndNewPwd = false;
+  bool _obscureCurrent = true;
+  bool _obscureNew = true;
+  bool _obscureConfirm = true;
+  bool _busy = false;
+  String? _error;
+  String _resolvedPhone = '';
+  int _resendSeconds = 0;
+  Timer? _resendTimer;
+
+  @override
+  void dispose() {
+    _resendTimer?.cancel();
+    _currentPwdCtrl.dispose();
+    _otpCtrl.dispose();
+    _newPwdCtrl.dispose();
+    _confirmPwdCtrl.dispose();
+    super.dispose();
+  }
+
+  void _startResendCooldown() {
+    _resendTimer?.cancel();
+    setState(() => _resendSeconds = 60);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_resendSeconds <= 1) {
+        t.cancel();
+        setState(() => _resendSeconds = 0);
+      } else {
+        setState(() => _resendSeconds -= 1);
+      }
+    });
+  }
+
+  String _resolveUserPhone() {
+    final p1 = userProfile.value.phone.trim();
+    if (p1.replaceAll(RegExp(r'\D'), '').length >= 9) return p1;
+    final metaPhone =
+        Supabase.instance.client.auth.currentUser?.userMetadata?['phone']
+            ?.toString()
+            .trim() ??
+        '';
+    if (metaPhone.replaceAll(RegExp(r'\D'), '').length >= 9) return metaPhone;
+    final email = Supabase.instance.client.auth.currentUser?.email ?? '';
+    final m = RegExp(r'998\d{9}').firstMatch(email);
+    if (m != null) return '+${m.group(0)}';
+    return '';
+  }
+
+  String _normalizePhoneForSms(String raw) {
+    var d = raw.replaceAll(RegExp(r'\D'), '');
+    if (d.length == 9) d = '998$d';
+    return '+$d';
+  }
+
+  String _extractErrorMessage(dynamic data, String fallback) {
+    if (data is Map) {
+      final e = (data['error'] ?? data['message'] ?? '').toString().trim();
+      if (e.isNotEmpty) return e;
+    } else if (data is String && data.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(data);
+        if (decoded is Map) {
+          final e =
+              (decoded['error'] ?? decoded['message'] ?? '').toString().trim();
+          if (e.isNotEmpty) return e;
+        }
+      } catch (_) {}
+    }
+    return fallback;
+  }
+
+  Future<void> _sendChangePasswordSms() async {
+    final phone = _normalizePhoneForSms(_resolvedPhone);
+    final res = await Supabase.instance.client.functions.invoke(
+      'sms-otp',
+      body: <String, dynamic>{
+        'action': 'send',
+        'phone': phone,
+        'purpose': 'change_password',
+      },
+    );
+    if (res.status >= 400) {
+      throw Exception(
+        _extractErrorMessage(
+          res.data,
+          'SMS kod yuborishda xatolik yuz berdi. Qaytadan urinib ko‘ring.',
+        ),
+      );
+    }
+    _startResendCooldown();
+  }
+
+  Future<void> _verifyCurrentPasswordAndSendSms() async {
+    final currentPwd = _currentPwdCtrl.text;
+    if (currentPwd.length < 6) {
+      setState(() => _error = 'Joriy parolni to‘liq kiriting (kamida 6 belgi).');
+      return;
+    }
+
+    final email = Supabase.instance.client.auth.currentUser?.email ?? '';
+    final phone = _resolveUserPhone();
+    if (email.isEmpty || phone.isEmpty) {
+      setState(
+        () => _error =
+            'Telefon raqami topilmadi. Iltimos, qayta tizimga kiring.',
+      );
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+      _resolvedPhone = phone;
+    });
+
+    try {
+      // Step 1a: Verify current password against Supabase GoTrue
+      await Supabase.instance.client.auth.signInWithPassword(
+        email: email,
+        password: currentPwd,
+      );
+
+      // Step 1b: Current password is valid -> automatically send SMS OTP
+      await _sendChangePasswordSms();
+
+      if (!mounted) return;
+      setState(() {
+        _step2SmsAndNewPwd = true;
+        _busy = false;
+      });
+    } on AuthException {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Joriy parol noto‘g‘ri. Iltimos, tekshirib qaytadan kiriting.';
+      });
+    } on FunctionException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = _extractErrorMessage(
+          e.details,
+          'SMS kod yuborishda xatolik yuz berdi.',
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _verifySmsAndUpdatePassword() async {
+    final code = _otpCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final newPwd = _newPwdCtrl.text;
+    final confirmPwd = _confirmPwdCtrl.text;
+
+    if (code.length != 6) {
+      setState(() => _error = '6 xonali SMS tasdiqlash kodini kiriting.');
+      return;
+    }
+    if (newPwd.length < 6) {
+      setState(
+        () => _error = 'Yangi parol kamida 6 ta belgidan iborat bo‘lishi kerak.',
+      );
+      return;
+    }
+    if (newPwd != confirmPwd) {
+      setState(() => _error = 'Yangi parollar bir-biriga mos kelmadi.');
+      return;
+    }
+    if (newPwd == _currentPwdCtrl.text) {
+      setState(
+        () => _error = 'Yangi parol joriy paroldan farq qilishi kerak.',
+      );
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+
+    try {
+      final phone = _normalizePhoneForSms(_resolvedPhone);
+      final verifyRes = await Supabase.instance.client.functions.invoke(
+        'sms-otp',
+        body: <String, dynamic>{
+          'action': 'verify',
+          'phone': phone,
+          'code': code,
+          'purpose': 'change_password',
+        },
+      );
+      if (verifyRes.status >= 400) {
+        throw Exception(
+          _extractErrorMessage(
+            verifyRes.data,
+            'SMS tasdiqlash kodi noto‘g‘ri yoki muddati tugagan.',
+          ),
+        );
+      }
+
+      await Supabase.instance.client.auth.updateUser(
+        UserAttributes(password: newPwd),
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on FunctionException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = _extractErrorMessage(
+          e.details,
+          'SMS tasdiqlash kodi noto‘g‘ri.',
+        );
+      });
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Parolni yangilashda xatolik: ${e.message}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: Text(
+        _step2SmsAndNewPwd
+            ? '2/2 SMS kod va yangi parol'
+            : '1/2 Parolni o‘zgartirish',
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+          color: YanColors.primaryNavy,
+        ),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (!_step2SmsAndNewPwd) ...<Widget>[
+              const Text(
+                'Davom etish uchun avval joriy hisob parolingizni kiriting. To‘g‘ri tasdiqlangach telefoningizga SMS kod yuboriladi.',
+                style: TextStyle(fontSize: 13, color: YanColors.mutedText),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _currentPwdCtrl,
+                obscureText: _obscureCurrent,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: 'Joriy parol',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureCurrent
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 19,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscureCurrent = !_obscureCurrent),
+                  ),
+                ),
+              ),
+            ] else ...<Widget>[
+              Text(
+                '$_resolvedPhone raqamiga 6 xonali SMS kod yuborildi. Kodni va yangi parolni kiriting.',
+                style: const TextStyle(fontSize: 13, color: YanColors.mutedText),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _otpCtrl,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: '6 xonali SMS kod',
+                  counterText: '',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: (_busy || _resendSeconds > 0)
+                      ? null
+                      : () async {
+                          setState(() {
+                            _busy = true;
+                            _error = null;
+                          });
+                          try {
+                            await _sendChangePasswordSms();
+                          } catch (e) {
+                            _error = e.toString().replaceFirst('Exception: ', '');
+                          } finally {
+                            if (mounted) setState(() => _busy = false);
+                          }
+                        },
+                  child: Text(
+                    _resendSeconds > 0
+                        ? 'Qayta yuborish ($_resendSeconds s)'
+                        : 'Kodni qayta yuborish',
+                    style: const TextStyle(fontSize: 12.2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: _newPwdCtrl,
+                obscureText: _obscureNew,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: 'Yangi parol (kamida 6 belgi)',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureNew
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 19,
+                    ),
+                    onPressed: () => setState(() => _obscureNew = !_obscureNew),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _confirmPwdCtrl,
+                obscureText: _obscureConfirm,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: 'Yangi parolni tasdiqlang',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureConfirm
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 19,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscureConfirm = !_obscureConfirm),
+                  ),
+                ),
+              ),
+            ],
+            if (_error != null) ...<Widget>[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFDC2626),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Bekor qilish'),
+        ),
+        ElevatedButton(
+          onPressed: _busy
+              ? null
+              : (_step2SmsAndNewPwd
+                  ? _verifySmsAndUpdatePassword
+                  : _verifyCurrentPasswordAndSendSms),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: YanColors.primaryBlue,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(11),
+            ),
+          ),
+          child: _busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : Text(_step2SmsAndNewPwd ? 'Saqlash' : 'Davom etish'),
+        ),
+      ],
     );
   }
 }

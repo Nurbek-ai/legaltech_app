@@ -11,6 +11,7 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tus-js-client@4.2.3/dist/tus.min.js"></script>
   <style>
     :root {
       --navy: #142D50;
@@ -446,6 +447,7 @@ const state = {
   activeCaseId: null,
   activeTab: 'overview',
   hearingViewMode: 'list', // list | calendar
+  docCaseFilter: '',
   bundle: null,
   alerts: [],
 };
@@ -1086,8 +1088,9 @@ async function refreshActiveBundle() {
 }
 
 async function loadBundle(contractId) {
-  const [cRes, casesRes, actionsRes, hearRes, docRes, partyRes, txRes, auditRes] = await Promise.all([
+  const [cRes, addContractsRes, casesRes, actionsRes, hearRes, docRes, partyRes, txRes, auditRes] = await Promise.all([
     sb.from('crm_contracts_summary').select('*').eq('id', contractId).maybeSingle(),
+    sb.from('crm_additional_contracts').select('*').eq('contract_id', contractId).order('contract_date', { ascending: false }).order('created_at', { ascending: false }),
     state.role !== 'accountant' ? sb.from('crm_cases').select('*').eq('contract_id', contractId).order('case_index') : Promise.resolve({ data: [] }),
     state.role !== 'accountant' ? sb.from('crm_case_actions').select('*').eq('contract_id', contractId).order('action_order').order('created_at') : Promise.resolve({ data: [] }),
     state.role !== 'accountant' ? sb.from('crm_hearings').select('*').eq('contract_id', contractId).order('hearing_datetime') : Promise.resolve({ data: [] }),
@@ -1114,6 +1117,7 @@ async function loadBundle(contractId) {
   }
   state.bundle = {
     contract: cRes.data,
+    additionalContracts: addContractsRes.error ? [] : (addContractsRes.data || []),
     cases: loadedCases,
     caseActions: actionsRes.data || [],
     hearings: hearRes.data || [],
@@ -1278,6 +1282,49 @@ function renderOverview(el, b) {
             <div class="text-xs text-[#64748B] mt-1.5">${fmtMoney(paid, c.currency)} / ${fmtMoney(amount, c.currency)}</div>
           </div>
         </div>` : ''}
+      </div>
+
+      <!-- Additional Contracts / Addenda Section -->
+      <div class="crm-card p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div class="flex items-center gap-2">
+            <i data-lucide="files" class="w-4 h-4 text-[#142D50]"></i>
+            <div>
+              <h2 class="text-[15px] font-semibold text-[#0F172A]">Qo'shimcha shartnomalar (${(b.additionalContracts || []).length} ta)</h2>
+              <p class="text-xs text-[#64748B]">Bitta mijoz bilan tuzilgan qo'shimcha shartnoma, kelishuv va orderlar</p>
+            </div>
+          </div>
+          ${canEdit('overview') ? `<button onclick="openAdditionalContractModal(null)" class="btn-primary py-1.5 px-3 text-xs"><i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i> Qo'shimcha shartnoma</button>` : ''}
+        </div>
+        ${(b.additionalContracts || []).length ? `
+        <div class="space-y-2.5">
+          ${(b.additionalContracts || []).map(ac => {
+            const linkedCase = ac.case_id ? (b.cases || []).find(x => x.id === ac.case_id) : null;
+            const stCls = ac.status === 'Yakunlangan' ? 'pill-green' : ac.status === 'Bekor qilingan' ? 'pill-red' : 'pill-blue';
+            return `
+            <div class="p-3.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]/70 flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="pill pill-slate font-semibold">${esc(ac.agreement_type || "Qo'shimcha shartnoma")}</span>
+                  <span class="font-bold text-sm text-[#0F172A]">№ ${esc(ac.contract_number || 'Raqamsiz')}</span>
+                  <span class="pill ${stCls}">${esc(ac.status || 'Amalda')}</span>
+                  ${linkedCase ? `<span class="pill pill-blue"><i data-lucide="briefcase" class="w-3 h-3 mr-1"></i>${linkedCase.case_index}-ish • № ${esc(linkedCase.case_number || 'Belgilanmagan')}</span>` : ''}
+                </div>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#64748B] mt-1.5">
+                  <span><i data-lucide="calendar" class="w-3 h-3 inline mr-1"></i>Sana: <strong class="text-[#334155]">${fmtDate(ac.contract_date)}</strong>${ac.deadline_date ? ` — ${fmtDate(ac.deadline_date)}` : ''}</span>
+                  ${ac.order_number ? `<span>Order № <strong class="text-[#334155]">${esc(ac.order_number)}</strong></span>` : ''}
+                  ${Number(ac.amount || 0) > 0 && showFinance ? `<span>Summa: <strong class="text-[#15803D]">${fmtMoney(ac.amount, ac.currency || c.currency)}</strong></span>` : ''}
+                </div>
+                ${ac.subject ? `<div class="text-xs text-[#334155] mt-1">${esc(ac.subject)}</div>` : ''}
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${ac.file_path ? `<button onclick="previewStorageFile('${esc(ac.file_path)}','${esc(ac.file_name)}')" class="btn-secondary py-1 px-2.5 text-xs text-[#2563EB] border-[#DBEAFE] hover:bg-[#EFF6FF]"><i data-lucide="eye" class="w-3.5 h-3.5"></i> Ko'rish${ac.file_size ? ` (${fmtFileSize(ac.file_size)})` : ''}</button>` : ''}
+                ${canEdit('overview') ? `<button onclick="openAdditionalContractModal('${ac.id}')" class="btn-secondary py-1 px-2.5 text-xs"><i data-lucide="pencil" class="w-3 h-3"></i> Tahrir</button>` : ''}
+                ${canDelete('overview') ? `<button onclick="deleteRow('crm_additional_contracts','${ac.id}')" class="btn-secondary py-1 px-2.5 text-xs text-[#DC2626] border-[#FECACA] hover:bg-[#FEF2F2]"><i data-lucide="trash-2" class="w-3 h-3"></i></button>` : ''}
+              </div>
+            </div>`;
+          }).join('')}
+        </div>` : `<div class="text-xs text-[#64748B]">Hozircha qo'shimcha shartnoma biriktirilmagan. Zarur bo'lsa yuqoridagi tugma orqali qo'shing.</div>`}
       </div>
 
       <!-- All Cases Summary Strip -->
@@ -1636,6 +1683,22 @@ function deadlineBadge(d) {
   return `<span>${fmtDate(d.deadline_date)}</span>`;
 }
 
+function formatCaseOptionLabel(cs) {
+  if (!cs) return 'Umumiy shartnoma';
+  const num = cs.case_number ? `№ ${cs.case_number}` : 'Raqamsiz';
+  const opp = cs.opponent_name ? ` — ${cs.opponent_name}` : '';
+  return `${cs.case_index}-ish • ${num} (${cs.case_type || 'Sud ishi'}${opp})`;
+}
+
+function fmtFileSize(bytes) {
+  const b = Number(bytes || 0);
+  if (!b) return '';
+  if (b < 1024) return b + ' B';
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+  if (b < 1024 * 1024 * 1024) return (b / (1024 * 1024)).toFixed(1) + ' MB';
+  return (b / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+}
+
 function renderDocs(el, cat, docs) {
   const meta = {
     prepared: { title: 'Tayyorlangan hujjatlar', sub: 'Advokat tomonidan yozilgan va yuborilgan murojaatlar, so‘rovlar va da‘vo arizalari' },
@@ -1643,20 +1706,37 @@ function renderDocs(el, cat, docs) {
     incoming: { title: 'Sud / Organ hujjatlari', sub: 'Sud ajrimlari, qarorlar va davlat organlaridan kelgan rasmiy xatlar' },
   }[cat];
 
+  const cases = state.bundle?.cases || [];
+  const caseById = Object.fromEntries(cases.map(cs => [cs.id, cs]));
+  const filterVal = state.docCaseFilter || '';
+  const filteredDocs = filterVal === '__general__'
+    ? docs.filter(d => !d.case_id)
+    : filterVal
+    ? docs.filter(d => d.case_id === filterVal)
+    : docs;
+
   el.innerHTML = `
     <div class="crm-card overflow-hidden">
-      <div class="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+      <div class="px-5 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-semibold text-[#0F172A]">${meta.title}</h2>
           <p class="text-xs text-[#64748B] mt-0.5">${meta.sub}</p>
         </div>
-        ${canEdit(cat) ? `<button onclick="openDocModal('${cat}', null)" class="btn-primary"><i data-lucide="upload" class="w-3.5 h-3.5"></i> Hujjat qo'shish</button>` : ''}
+        <div class="flex flex-wrap items-center gap-2">
+          ${cases.length ? `
+          <select onchange="state.docCaseFilter=this.value; renderTab();" class="crm-input py-1.5 px-2.5 text-xs w-auto min-w-[210px]">
+            <option value="" ${!filterVal ? 'selected' : ''}>Barcha ishlar (${docs.length})</option>
+            ${cases.map(cs => `<option value="${cs.id}" ${filterVal === cs.id ? 'selected' : ''}>${esc(formatCaseOptionLabel(cs))}</option>`).join('')}
+            <option value="__general__" ${filterVal === '__general__' ? 'selected' : ''}>Umumiy (ish biriktirilmagan)</option>
+          </select>` : ''}
+          ${canEdit(cat) ? `<button onclick="openDocModal('${cat}', null)" class="btn-primary"><i data-lucide="upload" class="w-3.5 h-3.5"></i> Hujjat qo'shish</button>` : ''}
+        </div>
       </div>
       <div class="overflow-x-auto">
         <table class="crm-table">
           <thead>
             <tr>
-              <th>Hujjat nomi</th>
+              <th>Hujjat nomi / Tegishli ish</th>
               <th>${cat === 'prepared' ? 'Kimga / Usul' : cat === 'submitted' ? 'Nusxa turi / Qaytarilgan' : 'Kimdan / Harakat'}</th>
               <th>№ / Sana</th>
               <th>${cat === 'submitted' ? 'Tasdiqlash' : 'Muddat (Deadline)'}</th>
@@ -1666,7 +1746,9 @@ function renderDocs(el, cat, docs) {
             </tr>
           </thead>
           <tbody>
-            ${docs.length ? docs.map(d => `
+            ${filteredDocs.length ? filteredDocs.map(d => {
+              const linkedCase = d.case_id ? caseById[d.case_id] : null;
+              return `
               <tr>
                 <td>
                   <div class="flex items-start gap-2.5">
@@ -1675,7 +1757,12 @@ function renderDocs(el, cat, docs) {
                     </div>
                     <div>
                       <div class="font-semibold text-[#0F172A]">${esc(d.title)}</div>
-                      ${d.summary ? `<div class="text-xs text-[#64748B] mt-0.5">${esc(d.summary)}</div>` : ''}
+                      <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                        ${linkedCase
+                          ? `<span class="pill pill-blue text-[11px]"><i data-lucide="briefcase" class="w-3 h-3 mr-1"></i>${linkedCase.case_index}-ish • № ${esc(linkedCase.case_number || 'Raqamsiz')} (${esc(linkedCase.case_type || 'Sud ishi')})</span>`
+                          : `<span class="pill pill-slate text-[11px]">Umumiy shartnoma</span>`}
+                      </div>
+                      ${d.summary ? `<div class="text-xs text-[#64748B] mt-1">${esc(d.summary)}</div>` : ''}
                     </div>
                   </div>
                 </td>
@@ -1704,14 +1791,15 @@ function renderDocs(el, cat, docs) {
                 </td>
                 <td>
                   ${d.file_path
-                    ? `<button onclick="previewStorageFile('${esc(d.file_path)}','${esc(d.file_name)}')" class="btn-secondary py-1 px-2.5 text-xs text-[#2563EB] border-[#DBEAFE] hover:bg-[#EFF6FF]"><i data-lucide="eye" class="w-3.5 h-3.5"></i> Ko'rish</button>`
+                    ? `<button onclick="previewStorageFile('${esc(d.file_path)}','${esc(d.file_name)}')" class="btn-secondary py-1 px-2.5 text-xs text-[#2563EB] border-[#DBEAFE] hover:bg-[#EFF6FF]"><i data-lucide="eye" class="w-3.5 h-3.5"></i> Ko'rish${d.file_size ? ` (${fmtFileSize(d.file_size)})` : ''}</button>`
                     : '<span class="text-[#94A3B8]">—</span>'}
                 </td>
                 <td class="text-right whitespace-nowrap">
                   ${canEdit(cat) ? `<button onclick="openDocModal('${cat}','${d.id}')" class="text-xs font-semibold text-[#2563EB] hover:underline mr-3">Tahrir</button>` : ''}
                   ${canDelete(cat) ? `<button onclick="deleteRow('crm_documents','${d.id}')" class="text-xs font-semibold text-[#DC2626] hover:underline">O'chirish</button>` : ''}
                 </td>
-              </tr>`).join('') : `<tr><td colspan="7" class="text-center text-[#64748B] py-10">Ushbu bo'limda hali hujjatlar yo'q</td></tr>`}
+              </tr>`;
+            }).join('') : `<tr><td colspan="7" class="text-center text-[#64748B] py-10">Ushbu bo'limda hali hujjatlar yo'q</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -1832,6 +1920,7 @@ function humanAuditModule(l) {
   const row = l.new_data || l.old_data || {};
   switch (l.table_name) {
     case 'crm_contracts': return "Umumiy ma'lumot (Shartnoma)";
+    case 'crm_additional_contracts': return "Qo'shimcha shartnoma";
     case 'crm_cases': return 'Ish tafsilotlari';
     case 'crm_case_actions': return 'Ish harakatlari (Instansiya)';
     case 'crm_hearings': return 'Sud (tergov) kunlari';
@@ -1856,6 +1945,7 @@ function humanAuditAction(action) {
 function humanAuditDetail(l) {
   const r = l.new_data || l.old_data || {};
   if (l.table_name === 'crm_contracts') return [r.case_code, r.client_name, r.status].filter(Boolean).join(' • ') || 'Shartnoma pasporti';
+  if (l.table_name === 'crm_additional_contracts') return [r.agreement_type, r.contract_number ? ('№ ' + r.contract_number) : '', r.status].filter(Boolean).join(' • ') || "Qo'shimcha shartnoma";
   if (l.table_name === 'crm_cases') return [`${r.case_index || 1}-ish`, r.case_type, r.case_number, r.court_name].filter(Boolean).join(' • ');
   if (l.table_name === 'crm_case_actions') return [r.tegishli_instansiya, r.tayyorlangan_hujjat, r.natijasi].filter(Boolean).join(' • ');
   if (l.table_name === 'crm_hearings') return [r.event_type, fmtDateTime(r.hearing_datetime), r.location_or_link].filter(Boolean).join(' • ');
@@ -1911,14 +2001,108 @@ function closePreview() {
   document.getElementById('previewBody').innerHTML = '';
 }
 
-async function uploadToStorage(contractId, category, fileInputId) {
+async function uploadToStorage(contractId, category, fileInputId, progressBoxId) {
   const inp = document.getElementById(fileInputId);
   if (!inp || !inp.files || !inp.files.length) return null;
   const f = inp.files[0];
   const safeName = f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `${contractId}/${category}/${Date.now()}_${safeName}`;
+  const box = progressBoxId ? document.getElementById(progressBoxId) : null;
+
+  const setProgress = (pct, label, isError = false) => {
+    if (!box) return;
+    box.classList.remove('hidden');
+    box.innerHTML = isError
+      ? `<div class="p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] text-xs font-medium">${esc(label)}</div>`
+      : `<div class="p-2.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-xs">
+           <div class="flex items-center justify-between font-semibold text-[#1E40AF] mb-1.5">
+             <span>${esc(label)}</span>
+             <span>${pct.toFixed(0)}%</span>
+           </div>
+           <div class="w-full h-2 bg-[#DBEAFE] rounded-full overflow-hidden">
+             <div class="h-full bg-[#2563EB] rounded-full transition-all duration-150" style="width:${Math.min(100, Math.max(0, pct)).toFixed(1)}%"></div>
+           </div>
+         </div>`;
+  };
+
+  const formatUploadErr = (rawMsg) => {
+    const m = String(rawMsg || '');
+    if (m.includes('413') || m.toLowerCase().includes('maximum allowed size') || m.toLowerCase().includes('payload too large') || m.toLowerCase().includes('entity too large')) {
+      return `Fayl hajmi (${fmtFileSize(f.size)}) Supabase Storage limitidan oshib ketdi. Supabase Pro tarifida Storage → Settings → Global file size limit ni 500 MB ga oshiring (Free tarifda maksimal limit 50 MB).`;
+    }
+    return 'Fayl yuklash xatoligi: ' + m;
+  };
+
+  // Use TUS resumable chunked upload for files > 6 MB (prevents timeouts & browser freezes on 50MB-500MB files)
+  if (f.size > 6 * 1024 * 1024 && window.tus) {
+    try {
+      const { data: sessData } = await sb.auth.getSession();
+      const accessToken = sessData?.session?.access_token;
+      if (!accessToken) {
+        const msg = 'Sessiya topilmadi. Iltimos, qayta tizimga kiring.';
+        setProgress(0, msg, true);
+        alert(msg);
+        return { aborted: true };
+      }
+      setProgress(1, `Katta fayl bo'lib-bo'lib yuklanmoqda (0 MB / ${fmtFileSize(f.size)})...`);
+      const projectRef = SUPABASE_URL.replace(/^https?:\/\//, '').split('.')[0];
+      const tusEndpoint = `https://${projectRef}.storage.supabase.co/storage/v1/upload/resumable`;
+
+      await new Promise((resolve, reject) => {
+        const upload = new window.tus.Upload(f, {
+          endpoint: tusEndpoint,
+          retryDelays: [0, 3000, 5000, 10000, 20000],
+          headers: {
+            authorization: `Bearer ${accessToken}`,
+            apikey: SUPABASE_KEY,
+            'x-upsert': 'true',
+          },
+          uploadDataDuringCreation: true,
+          removeFingerprintOnSuccess: true,
+          metadata: {
+            bucketName: STORAGE_BUCKET,
+            objectName: path,
+            contentType: f.type || 'application/octet-stream',
+            cacheControl: '3600',
+          },
+          chunkSize: 6 * 1024 * 1024, // 6 MB chunks required by Supabase TUS
+          onError(error) {
+            reject(error);
+          },
+          onProgress(bytesUploaded, bytesTotal) {
+            const pct = bytesTotal ? (bytesUploaded / bytesTotal) * 100 : 0;
+            setProgress(pct, `Yuklanmoqda: ${fmtFileSize(bytesUploaded)} / ${fmtFileSize(bytesTotal)}`);
+          },
+          onSuccess() {
+            setProgress(100, `Muvaffaqiyatli yuklandi (${fmtFileSize(f.size)})`);
+            resolve();
+          },
+        });
+        upload.findPreviousUploads().then(prev => {
+          if (prev.length) upload.resumeFromPreviousUpload(prev[0]);
+          upload.start();
+        }).catch(() => upload.start());
+      });
+
+      return { path, fileName: f.name, size: f.size, mime: f.type || '' };
+    } catch (err) {
+      const msg = formatUploadErr(err?.originalResponse?.getBody?.() || err?.message || err);
+      setProgress(0, msg, true);
+      alert(msg);
+      return { aborted: true };
+    }
+  }
+
+  // Standard fast upload for files <= 6 MB
+  setProgress(35, `Yuklanmoqda (${fmtFileSize(f.size)})...`);
   const { error } = await sb.storage.from(STORAGE_BUCKET).upload(path, f, { upsert: true });
-  if (error) { alert('Fayl yuklash xatoligi: ' + error.message); return null; }
+  if (error) {
+    const msg = formatUploadErr(error.message);
+    setProgress(0, msg, true);
+    alert(msg);
+    return { aborted: true };
+  }
+  setProgress(100, `Yuklandi (${fmtFileSize(f.size)})`);
   return { path, fileName: f.name, size: f.size, mime: f.type || '' };
 }
 
@@ -2021,7 +2205,7 @@ async function saveContract(e, id) {
     if (error) return alert('Xatolik: ' + error.message);
   }
   const uploaded = await uploadToStorage(targetId, 'order', 'f_order_file');
-  if (uploaded) {
+  if (uploaded && !uploaded.aborted) {
     await sb.from('crm_contracts').update({ order_file_name: uploaded.fileName, order_file_path: uploaded.path }).eq('id', targetId);
   }
   closeModal();
@@ -2209,10 +2393,149 @@ async function saveHearing(e, id) {
   await refreshActiveBundle();
 }
 
+function openAdditionalContractModal(id) {
+  const b = state.bundle;
+  const c = b.contract;
+  const ac = id ? (b.additionalContracts || []).find(x => x.id === id) : {};
+  const cases = b.cases || [];
+  openModal(id ? "Qo'shimcha shartnomani tahrirlash" : "Yangi qo'shimcha shartnoma biriktirish", `
+    <form onsubmit="saveAdditionalContract(event, '${id || ''}')" class="space-y-3.5 text-xs">
+      <div class="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="text-[11px] text-[#64748B]">Ishonch bildiruvchi (Mijoz)</div>
+          <div class="font-bold text-[#0F172A]">${esc(c.client_name || 'Mijoz')} <span class="font-semibold text-[#2563EB]">(${esc(c.case_code || '—')})</span></div>
+        </div>
+        <span class="pill pill-slate">Asosiy shartnoma № ${esc(c.contract_number || '—')}</span>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label class="font-medium text-[#475569]">Shartnoma turi *</label>
+          <select id="ac_type" class="crm-input mt-1">
+            ${optionsHtml(["Qo'shimcha shartnoma", "Yangi shartnoma", "Qo'shimcha kelishuv", "Order"], ac.agreement_type || "Qo'shimcha shartnoma")}
+          </select>
+        </div>
+        <div>
+          <label class="font-medium text-[#475569]">Shartnoma № *</label>
+          <input id="ac_num" required value="${esc(ac.contract_number || '')}" placeholder="Masalan: 93/1" class="crm-input mt-1" />
+        </div>
+        <div>
+          <label class="font-medium text-[#475569]">Tuzilgan sana</label>
+          <input id="ac_date" type="date" value="${esc(ac.contract_date || '')}" class="crm-input mt-1" />
+        </div>
+        <div>
+          <label class="font-medium text-[#475569]">Amal qilish muddati</label>
+          <input id="ac_deadline" type="date" value="${esc(ac.deadline_date || '')}" class="crm-input mt-1" />
+        </div>
+        <div>
+          <label class="font-medium text-[#475569]">Summa</label>
+          <input id="ac_amt" type="number" step="0.01" value="${esc(ac.amount ?? 0)}" class="crm-input mt-1" />
+        </div>
+        <div>
+          <label class="font-medium text-[#475569]">Valyuta</label>
+          <select id="ac_cur" class="crm-input mt-1">${optionsHtml(['UZS', 'USD'], ac.currency || c.currency || 'UZS')}</select>
+        </div>
+        <div>
+          <label class="font-medium text-[#475569]">Order №</label>
+          <input id="ac_order" value="${esc(ac.order_number || '')}" class="crm-input mt-1" />
+        </div>
+        <div>
+          <label class="font-medium text-[#475569]">Holati</label>
+          <select id="ac_status" class="crm-input mt-1">${optionsHtml(['Amalda', 'Yakunlangan', 'Bekor qilingan'], ac.status || 'Amalda')}</select>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="font-medium text-[#475569]">Tegishli sud ishi (ixtiyoriy)</label>
+          <select id="ac_case_id" class="crm-input mt-1">
+            <option value="">Umumiy (barcha ishlar bo'yicha)</option>
+            ${cases.map(cs => `<option value="${cs.id}" ${ac.case_id === cs.id ? 'selected' : ''}>${esc(formatCaseOptionLabel(cs))}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="font-medium text-[#475569]">Shartnoma predmeti / izoh</label>
+        <textarea id="ac_subj" rows="2" placeholder="Masalan: Apellyatsiya instansiyasi uchun qo'shimcha shartnoma" class="crm-input mt-1">${esc(ac.subject || '')}</textarea>
+      </div>
+      <div>
+        <label class="font-medium text-[#475569]">Shartnoma faylini biriktirish (PDF / DOCX / JPG / PNG)</label>
+        <input id="ac_file" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="crm-input mt-1" />
+        ${ac.file_name ? `<div class="text-[11px] text-[#64748B] mt-1">Hozirgi fayl: <strong>${esc(ac.file_name)}</strong></div>` : ''}
+      </div>
+      <div id="ac_upload_progress" class="hidden"></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
+        <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
+        <button id="ac_submit_btn" type="submit" class="btn-primary">Saqlash</button>
+      </div>
+    </form>`);
+}
+
+async function saveAdditionalContract(e, id) {
+  e.preventDefault();
+  const btn = document.getElementById('ac_submit_btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saqlanmoqda...'; }
+  try {
+    const val = i => document.getElementById(i)?.value ?? '';
+    const payload = {
+      contract_id: state.activeContractId,
+      case_id: val('ac_case_id') || null,
+      agreement_type: val('ac_type'),
+      contract_number: val('ac_num').trim(),
+      contract_date: val('ac_date') || null,
+      deadline_date: val('ac_deadline') || null,
+      order_number: val('ac_order').trim(),
+      subject: val('ac_subj').trim(),
+      amount: Number(val('ac_amt') || 0),
+      currency: val('ac_cur') || 'UZS',
+      status: val('ac_status') || 'Amalda',
+      created_by: state.user.id,
+    };
+    const uploaded = await uploadToStorage(state.activeContractId, 'additional_contracts', 'ac_file', 'ac_upload_progress');
+    if (uploaded?.aborted) return;
+    if (uploaded) {
+      payload.file_name = uploaded.fileName;
+      payload.file_path = uploaded.path;
+      payload.file_size = uploaded.size;
+      payload.file_mime = uploaded.mime;
+    }
+    const res = id
+      ? await sb.from('crm_additional_contracts').update(payload).eq('id', id)
+      : await sb.from('crm_additional_contracts').insert(payload);
+    if (res.error) return alert('Xatolik: ' + res.error.message);
+    closeModal();
+    await refreshActiveBundle();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Saqlash'; }
+  }
+}
+
 function openDocModal(cat, id) {
-  const d = id ? state.bundle.documents.find(x => x.id === id) : {};
+  const b = state.bundle;
+  const c = b.contract;
+  const cases = b.cases || [];
+  const d = id ? b.documents.find(x => x.id === id) : {};
+  const defaultCaseId = id
+    ? (d.case_id || '')
+    : (state.docCaseFilter && state.docCaseFilter !== '__general__'
+        ? state.docCaseFilter
+        : (state.activeCaseId || (cases.length === 1 ? cases[0].id : '')));
+
   openModal(id ? 'Hujjatni tahrirlash' : 'Yangi hujjat yuklash', `
     <form onsubmit="saveDoc(event, '${cat}', '${id || ''}')" class="space-y-3.5 text-xs">
+      <div class="p-3 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-semibold text-[#1E3A8A]">
+            <i data-lucide="folder-open" class="w-3.5 h-3.5 inline mr-1"></i>
+            Mijoz: ${esc(c.client_name || 'Mijoz')} (${esc(c.case_code || '—')})
+          </div>
+          <span class="pill pill-blue">${cat === 'prepared' ? 'Tayyorlangan hujjat' : cat === 'submitted' ? 'Taqdim etilgan (Opis)' : 'Sud / Organ hujjati'}</span>
+        </div>
+        <div>
+          <label class="font-semibold text-[#1E3A8A] block mb-1">Qaysi ish bo'yicha biriktirilmoqda? (Sud ishi)</label>
+          <select id="d_case_id" class="crm-input bg-white border-[#93C5FD]">
+            <option value="" ${!defaultCaseId ? 'selected' : ''}>Umumiy (shartnoma bo'yicha / barcha ishlar)</option>
+            ${cases.map(cs => `<option value="${cs.id}" ${defaultCaseId === cs.id ? 'selected' : ''}>${esc(formatCaseOptionLabel(cs))}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
       <div class="grid sm:grid-cols-2 gap-3">
         <div class="sm:col-span-2"><label class="font-medium text-[#475569]">Hujjat nomi / turi *</label><input id="d_title" required value="${esc(d.title || '')}" class="crm-input mt-1" /></div>
         ${cat === 'prepared' ? `
@@ -2237,49 +2560,62 @@ function openDocModal(cat, id) {
         `}
       </div>
       <div><label class="font-medium text-[#475569]">Mazmuni</label><textarea id="d_sum" rows="2" class="crm-input mt-1">${esc(d.summary || '')}</textarea></div>
-      <div><label class="font-medium text-[#475569]">Fayl biriktirish (PDF / DOCX / JPG / PNG)</label><input id="d_file" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="crm-input mt-1" /></div>
+      <div>
+        <label class="font-medium text-[#475569]">Fayl biriktirish (PDF / DOCX / JPG / PNG — katta fayllar avtomatik bo'lib yuklanadi)</label>
+        <input id="d_file" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="crm-input mt-1" />
+        ${d.file_name ? `<div class="text-[11px] text-[#64748B] mt-1">Hozirgi fayl: <strong>${esc(d.file_name)}</strong>${d.file_size ? ` (${fmtFileSize(d.file_size)})` : ''}</div>` : ''}
+      </div>
+      <div id="d_upload_progress" class="hidden"></div>
       <div class="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
         <button type="button" onclick="closeModal()" class="btn-secondary">Bekor qilish</button>
-        <button type="submit" class="btn-primary">Saqlash</button>
+        <button id="d_submit_btn" type="submit" class="btn-primary">Saqlash</button>
       </div>
     </form>`);
 }
 
 async function saveDoc(e, cat, id) {
   e.preventDefault();
-  const val = i => document.getElementById(i)?.value ?? '';
-  const payload = {
-    contract_id: state.activeContractId,
-    doc_category: cat,
-    title: val('d_title').trim(),
-    summary: val('d_sum').trim(),
-    recipient: val('d_recip').trim(),
-    sender: val('d_sender').trim(),
-    doc_number: val('d_num').trim(),
-    doc_date: val('d_date') || null,
-    received_date: val('d_rec') || null,
-    deadline_date: val('d_dl') || null,
-    delivery_method: cat === 'prepared' ? val('d_deliv') : '',
-    result_status: cat === 'prepared' ? val('d_res_st') : '',
-    copy_type: cat === 'submitted' ? val('d_copy') : '',
-    importance: val('d_imp').trim(),
-    return_date: val('d_ret') || null,
-    required_action: val('d_act').trim(),
-    incoming_status: cat === 'incoming' ? val('d_inc_st') : '',
-    staff_confirmed: true,
-    uploaded_by: state.user.id,
-  };
-  const uploaded = await uploadToStorage(state.activeContractId, cat, 'd_file');
-  if (uploaded) {
-    payload.file_name = uploaded.fileName;
-    payload.file_path = uploaded.path;
-    payload.file_size = uploaded.size;
-    payload.file_mime = uploaded.mime;
+  const btn = document.getElementById('d_submit_btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Yuklanmoqda...'; }
+  try {
+    const val = i => document.getElementById(i)?.value ?? '';
+    const payload = {
+      contract_id: state.activeContractId,
+      case_id: val('d_case_id') || null,
+      doc_category: cat,
+      title: val('d_title').trim(),
+      summary: val('d_sum').trim(),
+      recipient: val('d_recip').trim(),
+      sender: val('d_sender').trim(),
+      doc_number: val('d_num').trim(),
+      doc_date: val('d_date') || null,
+      received_date: val('d_rec') || null,
+      deadline_date: val('d_dl') || null,
+      delivery_method: cat === 'prepared' ? val('d_deliv') : '',
+      result_status: cat === 'prepared' ? val('d_res_st') : '',
+      copy_type: cat === 'submitted' ? val('d_copy') : '',
+      importance: val('d_imp').trim(),
+      return_date: val('d_ret') || null,
+      required_action: val('d_act').trim(),
+      incoming_status: cat === 'incoming' ? val('d_inc_st') : '',
+      staff_confirmed: true,
+      uploaded_by: state.user.id,
+    };
+    const uploaded = await uploadToStorage(state.activeContractId, cat, 'd_file', 'd_upload_progress');
+    if (uploaded?.aborted) return;
+    if (uploaded) {
+      payload.file_name = uploaded.fileName;
+      payload.file_path = uploaded.path;
+      payload.file_size = uploaded.size;
+      payload.file_mime = uploaded.mime;
+    }
+    const res = id ? await sb.from('crm_documents').update(payload).eq('id', id) : await sb.from('crm_documents').insert(payload);
+    if (res.error) return alert('Xatolik: ' + res.error.message);
+    closeModal();
+    await refreshActiveBundle();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Saqlash'; }
   }
-  const res = id ? await sb.from('crm_documents').update(payload).eq('id', id) : await sb.from('crm_documents').insert(payload);
-  if (res.error) return alert('Xatolik: ' + res.error.message);
-  closeModal();
-  await refreshActiveBundle();
 }
 
 function openPartyModal(id) {
@@ -2363,6 +2699,7 @@ async function saveTx(e, txType, id) {
     created_by: state.user.id,
   };
   const uploaded = await uploadToStorage(state.activeContractId, 'receipts', 't_file');
+  if (uploaded?.aborted) return;
   if (uploaded) {
     payload.receipt_file_name = uploaded.fileName;
     payload.receipt_file_path = uploaded.path;
