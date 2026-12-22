@@ -59,6 +59,7 @@ class CrmCatalogs {
     'E-xat',
     'E-sud',
     'My.gov.uz',
+    'murojaat.gov.uz',
     'Pochta (buyurtma)',
     "Qo'lda topshirildi",
     'Telegram/Email',
@@ -139,11 +140,38 @@ class CrmCatalogs {
     "Da'vo arizasi",
     'Iltimosnoma',
     'Apellyatsiya shikoyati',
+    'Kassatsiya shikoyati',
     'Taftish shikoyati',
     'Rayosat arizasi',
     "Yangi ochilgan holat bo'yicha ariza",
     "E'tiroz (Otziv)",
     'Boshqa',
+  ];
+
+  static const List<String> incomingDocTitles = <String>[
+    'Qaror',
+    'Ajrim',
+    'Hal qiluv qarori',
+    'Hukm',
+    'Xususiy ajrim',
+    'Ijro varaqasi',
+    "Chaqiruv qog'ozi",
+    'Rasmiy xat',
+    'Shikoyat',
+    'Ariza',
+  ];
+
+  static const List<String> additionalContractTypes = <String>[
+    "Qo'shimcha shartnoma",
+    'Yangi shartnoma',
+    "Qo'shimcha kelishuv",
+    'Order',
+  ];
+
+  static const List<String> additionalContractStatuses = <String>[
+    'Amalda',
+    'Yakunlangan',
+    'Bekor qilingan',
   ];
 
   static const List<String> actionResults = <String>[
@@ -613,6 +641,7 @@ class CrmHearing {
     required this.contractId,
     this.caseId,
     required this.hearingDatetime,
+    this.hearingEndDatetime,
     this.locationOrLink = '',
     this.eventType = 'Asosiy sud majlisi',
     this.participantId,
@@ -626,6 +655,7 @@ class CrmHearing {
   final String contractId;
   final String? caseId;
   final DateTime hearingDatetime;
+  final DateTime? hearingEndDatetime;
   final String locationOrLink;
   final String eventType;
   final String? participantId;
@@ -634,12 +664,42 @@ class CrmHearing {
   final DateTime? nextHearingDatetime;
   final String status;
 
+  DateTime get effectiveEndDatetime =>
+      hearingEndDatetime != null && hearingEndDatetime!.isAfter(hearingDatetime)
+          ? hearingEndDatetime!
+          : hearingDatetime.add(const Duration(hours: 2));
+
+  String get timeRangeLabel {
+    String fmt(DateTime d) {
+      final dd = d.day.toString().padLeft(2, '0');
+      final mm = d.month.toString().padLeft(2, '0');
+      final hh = d.hour.toString().padLeft(2, '0');
+      final min = d.minute.toString().padLeft(2, '0');
+      return '$dd.$mm.${d.year} $hh:$min';
+    }
+
+    final startStr = fmt(hearingDatetime);
+    if (hearingEndDatetime != null &&
+        hearingEndDatetime!.isAfter(hearingDatetime)) {
+      final end = hearingEndDatetime!;
+      final sameDay = end.year == hearingDatetime.year &&
+          end.month == hearingDatetime.month &&
+          end.day == hearingDatetime.day;
+      final endStr = sameDay
+          ? '${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')}'
+          : fmt(end);
+      return '$startStr – $endStr';
+    }
+    return '$startStr (2 soat band)';
+  }
+
   factory CrmHearing.fromJson(Map<String, dynamic> map) {
     return CrmHearing(
       id: (map['id']?.toString() ?? '').trim(),
       contractId: (map['contract_id']?.toString() ?? '').trim(),
       caseId: map['case_id']?.toString(),
       hearingDatetime: _parseDate(map['hearing_datetime']) ?? DateTime.now(),
+      hearingEndDatetime: _parseDate(map['hearing_end_datetime']),
       locationOrLink: (map['location_or_link']?.toString() ?? '').trim(),
       eventType: (map['event_type']?.toString() ?? 'Asosiy sud majlisi').trim(),
       participantId: map['participant_id']?.toString(),
@@ -654,6 +714,8 @@ class CrmHearing {
         'contract_id': contractId,
         if (caseId != null && caseId!.isNotEmpty) 'case_id': caseId,
         'hearing_datetime': hearingDatetime.toUtc().toIso8601String(),
+        'hearing_end_datetime':
+            hearingEndDatetime?.toUtc().toIso8601String(),
         'location_or_link': locationOrLink,
         'event_type': eventType,
         if (participantId != null && participantId!.isNotEmpty)
@@ -996,5 +1058,106 @@ class CrmTransaction {
         'receipt_file_name': receiptFileName,
         'receipt_file_path': receiptFilePath,
         'note': note,
+      };
+}
+
+String formatCrmFileSize(int bytes) {
+  if (bytes <= 0) return '';
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+}
+
+// ============================================================================
+// MODULE 1B: ADDITIONAL CONTRACTS / ADDENDA (public.crm_additional_contracts)
+// ============================================================================
+
+class CrmAdditionalContract {
+  const CrmAdditionalContract({
+    required this.id,
+    required this.contractId,
+    this.caseId,
+    this.agreementType = "Qo'shimcha shartnoma",
+    this.contractNumber = '',
+    this.contractDate,
+    this.deadlineDate,
+    this.orderNumber = '',
+    this.orderDate,
+    this.subject = '',
+    this.amount = 0,
+    this.currency = 'UZS',
+    this.status = 'Amalda',
+    this.fileName = '',
+    this.filePath = '',
+    this.fileSize = 0,
+    this.fileMime = '',
+    this.createdAt,
+  });
+
+  final String id;
+  final String contractId;
+  final String? caseId;
+  final String agreementType;
+  final String contractNumber;
+  final DateTime? contractDate;
+  final DateTime? deadlineDate;
+  final String orderNumber;
+  final DateTime? orderDate;
+  final String subject;
+  final double amount;
+  final String currency;
+  final String status;
+  final String fileName;
+  final String filePath;
+  final int fileSize;
+  final String fileMime;
+  final DateTime? createdAt;
+
+  bool get hasAttachment => filePath.isNotEmpty;
+
+  factory CrmAdditionalContract.fromJson(Map<String, dynamic> map) {
+    return CrmAdditionalContract(
+      id: (map['id']?.toString() ?? '').trim(),
+      contractId: (map['contract_id']?.toString() ?? '').trim(),
+      caseId: map['case_id']?.toString(),
+      agreementType:
+          (map['agreement_type']?.toString() ?? "Qo'shimcha shartnoma").trim(),
+      contractNumber: (map['contract_number']?.toString() ?? '').trim(),
+      contractDate: _parseDate(map['contract_date']),
+      deadlineDate: _parseDate(map['deadline_date']),
+      orderNumber: (map['order_number']?.toString() ?? '').trim(),
+      orderDate: _parseDate(map['order_date']),
+      subject: (map['subject']?.toString() ?? '').trim(),
+      amount: _parseDouble(map['amount']),
+      currency: (map['currency']?.toString() ?? 'UZS').trim(),
+      status: (map['status']?.toString() ?? 'Amalda').trim(),
+      fileName: (map['file_name']?.toString() ?? '').trim(),
+      filePath: (map['file_path']?.toString() ?? '').trim(),
+      fileSize: (map['file_size'] as num?)?.toInt() ?? 0,
+      fileMime: (map['file_mime']?.toString() ?? '').trim(),
+      createdAt: _parseDate(map['created_at']),
+    );
+  }
+
+  Map<String, dynamic> toWriteJson() => <String, dynamic>{
+        'contract_id': contractId,
+        'case_id': (caseId != null && caseId!.isNotEmpty) ? caseId : null,
+        'agreement_type': agreementType,
+        'contract_number': contractNumber,
+        'contract_date': _formatSqlDate(contractDate),
+        'deadline_date': _formatSqlDate(deadlineDate),
+        'order_number': orderNumber,
+        'order_date': _formatSqlDate(orderDate),
+        'subject': subject,
+        'amount': amount,
+        'currency': currency,
+        'status': status,
+        'file_name': fileName,
+        'file_path': filePath,
+        'file_size': fileSize,
+        'file_mime': fileMime,
       };
 }

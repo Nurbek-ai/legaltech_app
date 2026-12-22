@@ -64,6 +64,7 @@ class CaseFolderPage extends StatefulWidget {
 
 class _CaseFolderPageState extends State<CaseFolderPage> {
   String? _selectedCaseId;
+  String _docCaseFilter = '';
   CrmDocCategory _docFilter = CrmDocCategory.prepared;
   bool _showExpenseTab = false;
 
@@ -412,6 +413,176 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
             const SizedBox(height: 12),
             _buildBalanceCard(c),
           ],
+          const SizedBox(height: 12),
+          _buildAdditionalContractsCard(bundle),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdditionalContractsCard(CrmBundle bundle) {
+    final c = bundle.contract;
+    final items = bundle.additionalContracts;
+    final caseById = <String, CrmCase>{
+      for (final cs in bundle.cases) cs.id: cs,
+    };
+
+    return _CardBox(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      "Qo'shimcha shartnomalar (${items.length} ta)",
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: YanColors.primaryNavy,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      "Mijoz bilan tuzilgan qo'shimcha shartnoma, kelishuv va orderlar",
+                      style: TextStyle(fontSize: 12, color: YanColors.mutedText),
+                    ),
+                  ],
+                ),
+              ),
+              if (_perms.canEditContract)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: YanColors.primaryBlue,
+                    foregroundColor: YanColors.white,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    textStyle: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  onPressed: () => showAdditionalContractEditorSheet(
+                    context,
+                    contract: c,
+                    cases: bundle.cases,
+                  ),
+                  icon: const Icon(CupertinoIcons.add, size: 15),
+                  label: const Text("Qo'shish"),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (items.isEmpty)
+            const Text(
+              "Hozircha qo'shimcha shartnoma biriktirilmagan.",
+              style: TextStyle(fontSize: 13, color: YanColors.mutedText),
+            )
+          else
+            ...items.map((ac) {
+              final linkedCase = ac.caseId != null ? caseById[ac.caseId!] : null;
+              final statusColor = ac.status == 'Yakunlangan'
+                  ? YanColors.successGreen
+                  : ac.status == 'Bekor qilingan'
+                      ? YanColors.destructiveRed
+                      : YanColors.primaryBlue;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: YanColors.background,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: YanColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            '${ac.agreementType} • № ${ac.contractNumber.isNotEmpty ? ac.contractNumber : "Raqamsiz"}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: YanColors.primaryNavy,
+                            ),
+                          ),
+                        ),
+                        _StatusPill(label: ac.status, color: statusColor),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (linkedCase != null)
+                      _KvRow(
+                        'Tegishli ish',
+                        '${linkedCase.displayLabel}${linkedCase.caseNumber.isNotEmpty ? ' • № ${linkedCase.caseNumber}' : ''}',
+                      ),
+                    if (ac.contractDate != null)
+                      _KvRow(
+                        'Sana',
+                        '${formatCrmDate(ac.contractDate)}${ac.deadlineDate != null ? ' — ${formatCrmDate(ac.deadlineDate)}' : ''}',
+                      ),
+                    if (ac.orderNumber.isNotEmpty)
+                      _KvRow('Order №', ac.orderNumber),
+                    if (ac.amount > 0 && _perms.canViewFinance)
+                      _KvRow(
+                        'Summa',
+                        formatMoney(ac.amount, ac.currency),
+                      ),
+                    if (ac.subject.isNotEmpty) _KvRow('Izoh', ac.subject),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: <Widget>[
+                        if (ac.hasAttachment)
+                          OutlinedButton.icon(
+                            onPressed: () async => _showSnack(
+                              await CrmRepository.instance.openFile(
+                                storagePath: ac.filePath,
+                                fileName: ac.fileName,
+                              ),
+                            ),
+                            icon: const Icon(CupertinoIcons.eye, size: 15),
+                            label: Text(
+                              ac.fileSize > 0
+                                  ? "Ko'rish (${formatCrmFileSize(ac.fileSize)})"
+                                  : "Ko'rish",
+                            ),
+                          ),
+                        if (_perms.canEditContract)
+                          IconButton(
+                            icon: const Icon(
+                              CupertinoIcons.pencil,
+                              size: 18,
+                              color: YanColors.primaryBlue,
+                            ),
+                            onPressed: () => showAdditionalContractEditorSheet(
+                              context,
+                              contract: c,
+                              cases: bundle.cases,
+                              existing: ac,
+                            ),
+                          ),
+                        if (_perms.canDeleteContract)
+                          IconButton(
+                            icon: const Icon(
+                              CupertinoIcons.trash,
+                              size: 18,
+                              color: YanColors.destructiveRed,
+                            ),
+                            onPressed: () async => _showSnack(
+                              await CrmRepository.instance
+                                  .deleteAdditionalContract(c.id, ac.id),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -876,7 +1047,7 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        formatCrmDateTime(h.hearingDatetime),
+                        h.timeRangeLabel,
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           color: YanColors.primaryNavy,
@@ -944,8 +1115,13 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
   // --------------------------------------------------------------------------
   Widget _buildDocumentsTab(CrmBundle bundle) {
     final c = bundle.contract;
-    final filtered =
+    final catDocs =
         bundle.documents.where((d) => d.category == _docFilter).toList();
+    final filtered = _docCaseFilter == '__general__'
+        ? catDocs.where((d) => d.caseId == null || d.caseId!.isEmpty).toList()
+        : _docCaseFilter.isNotEmpty
+            ? catDocs.where((d) => d.caseId == _docCaseFilter).toList()
+            : catDocs;
     final canAddHere = _perms.canUploadStaffDocs ||
         (_perms.canUploadClientOpis && _docFilter == CrmDocCategory.submitted);
 
@@ -970,6 +1146,49 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
             }).toList(),
           ),
         ),
+        if (bundle.cases.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+            child: DropdownButtonFormField<String>(
+              value: (_docCaseFilter == '__general__' ||
+                      bundle.cases.any((cs) => cs.id == _docCaseFilter))
+                  ? _docCaseFilter
+                  : '',
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: "Ish bo'yicha saralash",
+                isDense: true,
+                filled: true,
+                fillColor: YanColors.white,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: YanColors.border),
+                ),
+              ),
+              items: <DropdownMenuItem<String>>[
+                DropdownMenuItem<String>(
+                  value: '',
+                  child: Text('Barcha ishlar (${catDocs.length})'),
+                ),
+                ...bundle.cases.map(
+                  (cs) => DropdownMenuItem<String>(
+                    value: cs.id,
+                    child: Text(
+                      '${cs.displayLabel} • ${cs.caseNumber.isNotEmpty ? '№ ${cs.caseNumber}' : 'Raqamsiz'} (${cs.caseType})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                const DropdownMenuItem<String>(
+                  value: '__general__',
+                  child: Text('Umumiy (ish biriktirilmagan)'),
+                ),
+              ],
+              onChanged: (v) => setState(() => _docCaseFilter = v ?? ''),
+            ),
+          ),
         if (canAddHere)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -985,6 +1204,13 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
                   contractId: c.id,
                   category: _docFilter,
                   isClientUpload: _perms.isClient,
+                  cases: bundle.cases,
+                  clientName: c.clientName,
+                  caseCode: c.caseCode,
+                  initialCaseId: (_docCaseFilter.isNotEmpty &&
+                          _docCaseFilter != '__general__')
+                      ? _docCaseFilter
+                      : _selectedCaseId,
                 ),
                 icon: const Icon(CupertinoIcons.cloud_upload),
                 label: Text(
@@ -1005,14 +1231,14 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                   itemCount: filtered.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (_, i) => _buildDocCard(filtered[i]),
+                  itemBuilder: (_, i) => _buildDocCard(bundle, filtered[i]),
                 ),
         ),
       ],
     );
   }
 
-  Widget _buildDocCard(CrmDocument d) {
+  Widget _buildDocCard(CrmBundle bundle, CrmDocument d) {
     final alert = d.deadlineAlertLevel;
     final canClientEditOwn =
         _perms.isClient && d.submittedByClient && !d.staffConfirmed;
@@ -1056,8 +1282,28 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
                 _StatusPill(label: alertText, color: alertColor),
             ],
           ),
+          const SizedBox(height: 6),
+          () {
+            CrmCase? linkedCase;
+            if (d.caseId != null && d.caseId!.isNotEmpty) {
+              for (final cs in bundle.cases) {
+                if (cs.id == d.caseId) {
+                  linkedCase = cs;
+                  break;
+                }
+              }
+            }
+            return _StatusPill(
+              label: linkedCase != null
+                  ? '${linkedCase.displayLabel} • ${linkedCase.caseNumber.isNotEmpty ? '№ ${linkedCase.caseNumber}' : 'Raqamsiz'} (${linkedCase.caseType})'
+                  : 'Umumiy shartnoma',
+              color: linkedCase != null
+                  ? YanColors.primaryBlue
+                  : YanColors.mutedText,
+            );
+          }(),
           if (d.summary.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Text(d.summary, style: const TextStyle(color: YanColors.mutedText)),
           ],
           const SizedBox(height: 6),
@@ -1089,7 +1335,11 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
                     ),
                   ),
                   icon: const Icon(CupertinoIcons.eye, size: 16),
-                  label: const Text("Ko'rish"),
+                  label: Text(
+                    d.fileSize > 0
+                        ? "Ko'rish (${formatCrmFileSize(d.fileSize)})"
+                        : "Ko'rish",
+                  ),
                 ),
                 OutlinedButton.icon(
                   onPressed: () async => _showSnack(
@@ -1125,6 +1375,9 @@ class _CaseFolderPageState extends State<CaseFolderPage> {
                     category: d.category,
                     isClientUpload: _perms.isClient,
                     existing: d,
+                    cases: bundle.cases,
+                    clientName: bundle.contract.clientName,
+                    caseCode: bundle.contract.caseCode,
                   ),
                 ),
               if (_perms.canDeleteStaffDocs || canClientEditOwn)

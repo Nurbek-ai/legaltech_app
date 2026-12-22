@@ -406,7 +406,7 @@ const CATALOGS = {
   stageStatuses: ['1-instansiya', 'Apellyatsiya', 'Kassatsiya', 'Taftish', 'Ijro ishi', 'Yakunlangan'],
   hearingEventTypes: ['Dastlabki eshituv', 'Asosiy sud majlisi', "So'roq", 'Yuzlashtirish', 'Ekspertiza', 'Sayyor sud', 'Boshqa'],
   hearingStatuses: ['Rejalashtirilgan', "Bo'lib o'tdi", 'Qoldirildi', 'Bekor qilindi'],
-  deliveryMethods: ['E-xat', 'E-sud', 'My.gov.uz', 'Pochta (buyurtma)', "Qo'lda topshirildi", 'Telegram/Email'],
+  deliveryMethods: ['E-xat', 'E-sud', 'My.gov.uz', 'murojaat.gov.uz', 'Pochta (buyurtma)', "Qo'lda topshirildi", 'Telegram/Email'],
   preparedResultStatuses: ['Kutilmoqda', 'Javob keldi', 'Qanoatlantirildi', 'Rad etildi', "Muddati o'tdi"],
   copyTypes: ['Asl nusxa', 'Notarial nusxa', 'Oddiy nusxa', 'Elektron (PDF)'],
   incomingStatuses: ['Yangi', 'Ijroda', 'Bajarildi', 'Shikoyat kiritildi', "Ma'lumot uchun"],
@@ -428,11 +428,24 @@ const CATALOGS = {
     "Da'vo arizasi",
     'Iltimosnoma',
     'Apellyatsiya shikoyati',
+    'Kassatsiya shikoyati',
     'Taftish shikoyati',
     'Rayosat arizasi',
     "Yangi ochilgan holat bo'yicha ariza",
     "E'tiroz (Otziv)",
     'Boshqa',
+  ],
+  incomingDocTitles: [
+    'Qaror',
+    'Ajrim',
+    'Hal qiluv qarori',
+    'Hukm',
+    'Xususiy ajrim',
+    'Ijro varaqasi',
+    "Chaqiruv qog'ozi",
+    'Rasmiy xat',
+    'Shikoyat',
+    'Ariza',
   ],
   actionResults: ['', 'Ijobiy', 'Rad qilingan', "Ko'rib chiqilmoqda"],
 };
@@ -2537,7 +2550,11 @@ function openDocModal(cat, id) {
       </div>
 
       <div class="grid sm:grid-cols-2 gap-3">
-        <div class="sm:col-span-2"><label class="font-medium text-[#475569]">Hujjat nomi / turi *</label><input id="d_title" required value="${esc(d.title || '')}" class="crm-input mt-1" /></div>
+        <div class="sm:col-span-2">
+          <label class="font-medium text-[#475569]">Hujjat nomi / turi *</label>
+          <input id="d_title" required ${cat === 'incoming' ? 'list="d_incoming_title_list" placeholder="Tanlang (masalan: Qaror, Ajrim) yoki yozing..."' : ''} value="${esc(d.title || '')}" class="crm-input mt-1" />
+          ${cat === 'incoming' ? `<datalist id="d_incoming_title_list">${CATALOGS.incomingDocTitles.map(t => `<option value="${esc(t)}">`).join('')}</datalist>` : ''}
+        </div>
         ${cat === 'prepared' ? `
           <div><label class="font-medium text-[#475569]">Kimga</label><input id="d_recip" value="${esc(d.recipient || '')}" class="crm-input mt-1" /></div>
           <div><label class="font-medium text-[#475569]">Chiqish ID №</label><input id="d_num" value="${esc(d.doc_number || '')}" class="crm-input mt-1" /></div>

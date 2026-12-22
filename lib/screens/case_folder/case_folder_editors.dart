@@ -1091,6 +1091,7 @@ class _HearingEditorSheetState extends State<_HearingEditorSheet> {
       (widget.cases.isNotEmpty ? widget.cases.first.id : null);
   late DateTime _hearingDt =
       widget.existing?.hearingDatetime ?? DateTime.now().add(const Duration(days: 1));
+  late DateTime? _hearingEndDt = widget.existing?.hearingEndDatetime;
   late DateTime? _nextHearingDt = widget.existing?.nextHearingDatetime;
   late String _eventType =
       CrmCatalogs.hearingEventTypes.contains(widget.existing?.eventType)
@@ -1103,12 +1104,21 @@ class _HearingEditorSheetState extends State<_HearingEditorSheet> {
   bool _saving = false;
 
   Future<void> _save() async {
+    if (_hearingEndDt != null && !_hearingEndDt!.isAfter(_hearingDt)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Tugash vaqti boshlanish vaqtidan keyin bo'lishi kerak."),
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     final item = CrmHearing(
       id: widget.existing?.id ?? '',
       contractId: widget.contractId,
       caseId: _caseId,
       hearingDatetime: _hearingDt,
+      hearingEndDatetime: _hearingEndDt,
       locationOrLink: _location.text.trim(),
       eventType: _eventType,
       participantName: _participant.text.trim(),
@@ -1198,12 +1208,42 @@ class _HearingEditorSheetState extends State<_HearingEditorSheet> {
             const SizedBox(height: 10),
           ],
           _DatePickerTile(
-            label: 'Majlis sanasi va vaqti',
+            label: 'Boshlanish vaqti *',
             valueText: formatCrmDateTime(_hearingDt),
             onTap: () async {
               final dt = await _pickDateTime(context, _hearingDt);
               if (dt != null) setState(() => _hearingDt = dt);
             },
+          ),
+          const SizedBox(height: 10),
+          _DatePickerTile(
+            label: 'Tugash vaqti (ixtiyoriy)',
+            valueText: _hearingEndDt != null
+                ? formatCrmDateTime(_hearingEndDt)
+                : 'Avtomatik +2 soat',
+            onTap: () async {
+              final dt = await _pickDateTime(
+                context,
+                _hearingEndDt ?? _hearingDt.add(const Duration(hours: 2)),
+              );
+              if (dt != null) setState(() => _hearingEndDt = dt);
+            },
+            onClear: _hearingEndDt != null
+                ? () => setState(() => _hearingEndDt = null)
+                : null,
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: YanColors.lightBlue,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: YanColors.border),
+            ),
+            child: const Text(
+              "Ushbu vaqt oralig'ida mijozlar konsultatsiya band qila olmaydi. Tugash vaqti kiritilmasa, avtomatik 2 soat yopiladi.",
+              style: TextStyle(fontSize: 11.5, color: YanColors.primaryNavy),
+            ),
           ),
           const SizedBox(height: 10),
           Row(
@@ -1274,6 +1314,10 @@ Future<void> showDocumentEditorSheet(
   required CrmDocCategory category,
   required bool isClientUpload,
   CrmDocument? existing,
+  List<CrmCase> cases = const <CrmCase>[],
+  String clientName = '',
+  String caseCode = '',
+  String? initialCaseId,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -1284,6 +1328,10 @@ Future<void> showDocumentEditorSheet(
       category: category,
       isClientUpload: isClientUpload,
       existing: existing,
+      cases: cases,
+      clientName: clientName,
+      caseCode: caseCode,
+      initialCaseId: initialCaseId,
     ),
   );
 }
@@ -1294,12 +1342,20 @@ class _DocumentEditorSheet extends StatefulWidget {
     required this.category,
     required this.isClientUpload,
     this.existing,
+    this.cases = const <CrmCase>[],
+    this.clientName = '',
+    this.caseCode = '',
+    this.initialCaseId,
   });
 
   final String contractId;
   final CrmDocCategory category;
   final bool isClientUpload;
   final CrmDocument? existing;
+  final List<CrmCase> cases;
+  final String clientName;
+  final String caseCode;
+  final String? initialCaseId;
 
   @override
   State<_DocumentEditorSheet> createState() => _DocumentEditorSheetState();
@@ -1342,6 +1398,26 @@ class _DocumentEditorSheetState extends State<_DocumentEditorSheet> {
       CrmCatalogs.incomingStatuses.contains(widget.existing?.incomingStatus)
           ? widget.existing!.incomingStatus
           : CrmCatalogs.incomingStatuses.first;
+
+  late String? _selectedCaseId = () {
+    final existingId = widget.existing?.caseId;
+    if (existingId != null &&
+        existingId.isNotEmpty &&
+        widget.cases.any((cs) => cs.id == existingId)) {
+      return existingId;
+    }
+    final initId = widget.initialCaseId;
+    if (widget.existing == null &&
+        initId != null &&
+        initId.isNotEmpty &&
+        widget.cases.any((cs) => cs.id == initId)) {
+      return initId;
+    }
+    if (widget.existing == null && widget.cases.length == 1) {
+      return widget.cases.first.id;
+    }
+    return null;
+  }();
 
   PlatformFile? _pickedFile;
   late String _fileName = widget.existing?.fileName ?? '';
@@ -1395,6 +1471,7 @@ class _DocumentEditorSheetState extends State<_DocumentEditorSheet> {
     final doc = CrmDocument(
       id: widget.existing?.id ?? '',
       contractId: widget.contractId,
+      caseId: _selectedCaseId,
       category: widget.category,
       title: _title.text.trim(),
       summary: _summary.text.trim(),
@@ -1449,10 +1526,79 @@ class _DocumentEditorSheetState extends State<_DocumentEditorSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          if (!widget.isClientUpload &&
+              (widget.clientName.isNotEmpty || widget.cases.isNotEmpty)) ...<Widget>[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: YanColors.lightBlue,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: YanColors.border,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  if (widget.clientName.isNotEmpty)
+                    Text(
+                      'Mijoz: ${widget.clientName}${widget.caseCode.isNotEmpty ? ' (${widget.caseCode})' : ''}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: YanColors.primaryNavy,
+                      ),
+                    ),
+                  if (widget.cases.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String?>(
+                      value: _selectedCaseId,
+                      isExpanded: true,
+                      decoration: _crmInputDecoration(
+                        "Qaysi ish bo'yicha biriktirilmoqda? (Sud ishi)",
+                      ),
+                      items: <DropdownMenuItem<String?>>[
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text("Umumiy (shartnoma bo'yicha / barcha ishlar)"),
+                        ),
+                        ...widget.cases.map(
+                          (cs) => DropdownMenuItem<String?>(
+                            value: cs.id,
+                            child: Text(
+                              '${cs.displayLabel} • ${cs.caseNumber.isNotEmpty ? '№ ${cs.caseNumber}' : 'Raqamsiz'} (${cs.caseType})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => setState(() => _selectedCaseId = v),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           TextField(
             controller: _title,
             decoration: _crmInputDecoration('Hujjat nomi / turi *'),
           ),
+          if (widget.category == CrmDocCategory.incoming) ...<Widget>[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: CrmCatalogs.incomingDocTitles.map((t) {
+                final selected = _title.text.trim().toLowerCase() == t.toLowerCase();
+                return ChoiceChip(
+                  label: Text(t, style: const TextStyle(fontSize: 12)),
+                  selected: selected,
+                  onSelected: (_) => setState(() => _title.text = t),
+                );
+              }).toList(),
+            ),
+          ],
           const SizedBox(height: 10),
           TextField(
             controller: _summary,
@@ -2009,6 +2155,329 @@ class _TransactionEditorSheetState extends State<_TransactionEditorSheet> {
               _receiptName.isEmpty
                   ? 'Chek / kvitansiya yuklash (PDF/JPG)'
                   : 'Chek: $_receiptName',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 7. MODULE 1B EDITOR: ADDITIONAL CONTRACTS / ADDENDA
+// ----------------------------------------------------------------------------
+Future<void> showAdditionalContractEditorSheet(
+  BuildContext context, {
+  required CrmContract contract,
+  required List<CrmCase> cases,
+  CrmAdditionalContract? existing,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _AdditionalContractEditorSheet(
+      contract: contract,
+      cases: cases,
+      existing: existing,
+    ),
+  );
+}
+
+class _AdditionalContractEditorSheet extends StatefulWidget {
+  const _AdditionalContractEditorSheet({
+    required this.contract,
+    required this.cases,
+    this.existing,
+  });
+
+  final CrmContract contract;
+  final List<CrmCase> cases;
+  final CrmAdditionalContract? existing;
+
+  @override
+  State<_AdditionalContractEditorSheet> createState() =>
+      _AdditionalContractEditorSheetState();
+}
+
+class _AdditionalContractEditorSheetState
+    extends State<_AdditionalContractEditorSheet> {
+  late final TextEditingController _number =
+      TextEditingController(text: widget.existing?.contractNumber ?? '');
+  late final TextEditingController _orderNum =
+      TextEditingController(text: widget.existing?.orderNumber ?? '');
+  late final TextEditingController _subject =
+      TextEditingController(text: widget.existing?.subject ?? '');
+  late final TextEditingController _amount = TextEditingController(
+    text: (widget.existing?.amount ?? 0) > 0
+        ? widget.existing!.amount.toStringAsFixed(0)
+        : '',
+  );
+
+  late String _agreementType = CrmCatalogs.additionalContractTypes
+          .contains(widget.existing?.agreementType)
+      ? widget.existing!.agreementType
+      : CrmCatalogs.additionalContractTypes.first;
+  late String _status = CrmCatalogs.additionalContractStatuses
+          .contains(widget.existing?.status)
+      ? widget.existing!.status
+      : CrmCatalogs.additionalContractStatuses.first;
+  late String _currency =
+      CrmCatalogs.currencies.contains(widget.existing?.currency)
+          ? widget.existing!.currency
+          : widget.contract.currency;
+  late String? _caseId = (widget.existing?.caseId != null &&
+          widget.cases.any((cs) => cs.id == widget.existing!.caseId))
+      ? widget.existing!.caseId
+      : null;
+
+  late DateTime? _contractDate = widget.existing?.contractDate ?? DateTime.now();
+  late DateTime? _deadlineDate = widget.existing?.deadlineDate;
+
+  PlatformFile? _pickedFile;
+  late String _fileName = widget.existing?.fileName ?? '';
+  late String _filePath = widget.existing?.filePath ?? '';
+  late int _fileSize = widget.existing?.fileSize ?? 0;
+  bool _saving = false;
+
+  Future<void> _pickFile() async {
+    final res = await FilePicker.platform.pickFiles(
+      withData: true,
+      type: FileType.custom,
+      allowedExtensions: const <String>[
+        'pdf',
+        'docx',
+        'doc',
+        'jpg',
+        'jpeg',
+        'png',
+      ],
+    );
+    if (res != null && res.files.isNotEmpty) {
+      setState(() {
+        _pickedFile = res.files.first;
+        _fileName = res.files.first.name;
+        _fileSize = res.files.first.size;
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    if (_number.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Shartnoma raqamini kiriting.")),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+
+    String path = _filePath;
+    String fname = _fileName;
+    int fsize = _fileSize;
+
+    if (_pickedFile != null) {
+      final uploaded = await CrmRepository.instance.uploadFile(
+        contractId: widget.contract.id,
+        category: 'additional_contracts',
+        fileName: _pickedFile!.name,
+        bytes: _pickedFile!.bytes,
+        file: _pickedFile!.path != null ? File(_pickedFile!.path!) : null,
+      );
+      if (uploaded != null) {
+        path = uploaded.path;
+        fname = uploaded.fileName;
+        fsize = uploaded.size;
+      }
+    }
+
+    final parsedAmount = double.tryParse(
+          _amount.text.replaceAll(RegExp(r'[^0-9.]'), ''),
+        ) ??
+        0;
+
+    final item = CrmAdditionalContract(
+      id: widget.existing?.id ?? '',
+      contractId: widget.contract.id,
+      caseId: _caseId,
+      agreementType: _agreementType,
+      contractNumber: _number.text.trim(),
+      contractDate: _contractDate,
+      deadlineDate: _deadlineDate,
+      orderNumber: _orderNum.text.trim(),
+      subject: _subject.text.trim(),
+      amount: parsedAmount,
+      currency: _currency,
+      status: _status,
+      fileName: fname,
+      filePath: path,
+      fileSize: fsize,
+    );
+
+    final err = await CrmRepository.instance.saveAdditionalContract(
+      item,
+      isNew: widget.existing == null,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _number.dispose();
+    _orderNum.dispose();
+    _subject.dispose();
+    _amount.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SheetFrame(
+      title: widget.existing == null
+          ? "Qo'shimcha shartnoma biriktirish"
+          : "Qo'shimcha shartnomani tahrirlash",
+      saving: _saving,
+      onSave: _save,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          DropdownButtonFormField<String>(
+            value: _agreementType,
+            decoration: _crmInputDecoration('Shartnoma turi *'),
+            items: CrmCatalogs.additionalContractTypes
+                .map((s) => DropdownMenuItem<String>(value: s, child: Text(s)))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => _agreementType = v);
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _number,
+            decoration: _crmInputDecoration('Shartnoma № * (masalan: 93/1)'),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: _DatePickerTile(
+                  label: 'Tuzilgan sana',
+                  valueText: formatCrmDate(_contractDate),
+                  onTap: () async {
+                    final d = await _pickDate(context, _contractDate);
+                    if (d != null) setState(() => _contractDate = d);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _DatePickerTile(
+                  label: 'Muddat',
+                  valueText: formatCrmDate(_deadlineDate),
+                  onTap: () async {
+                    final d = await _pickDate(context, _deadlineDate);
+                    if (d != null) setState(() => _deadlineDate = d);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: _amount,
+                  keyboardType: TextInputType.number,
+                  decoration: _crmInputDecoration('Summa'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  value: _currency,
+                  decoration: _crmInputDecoration('Valyuta'),
+                  items: CrmCatalogs.currencies
+                      .map((s) =>
+                          DropdownMenuItem<String>(value: s, child: Text(s)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _currency = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _orderNum,
+                  decoration: _crmInputDecoration('Order №'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  value: _status,
+                  decoration: _crmInputDecoration('Holati'),
+                  items: CrmCatalogs.additionalContractStatuses
+                      .map((s) =>
+                          DropdownMenuItem<String>(value: s, child: Text(s)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _status = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+          if (widget.cases.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String?>(
+              value: _caseId,
+              isExpanded: true,
+              decoration: _crmInputDecoration('Tegishli sud ishi (ixtiyoriy)'),
+              items: <DropdownMenuItem<String?>>[
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text("Umumiy (barcha ishlar bo'yicha)"),
+                ),
+                ...widget.cases.map(
+                  (cs) => DropdownMenuItem<String?>(
+                    value: cs.id,
+                    child: Text(
+                      '${cs.displayLabel} • ${cs.caseNumber.isNotEmpty ? '№ ${cs.caseNumber}' : 'Raqamsiz'} (${cs.caseType})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+              onChanged: (v) => setState(() => _caseId = v),
+            ),
+          ],
+          const SizedBox(height: 10),
+          TextField(
+            controller: _subject,
+            maxLines: 2,
+            decoration: _crmInputDecoration('Shartnoma predmeti / izoh'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _pickFile,
+            icon: const Icon(CupertinoIcons.paperclip),
+            label: Text(
+              _fileName.isNotEmpty
+                  ? 'Tanlangan: $_fileName'
+                  : 'Shartnoma faylini biriktirish (PDF / DOCX / JPG)',
               overflow: TextOverflow.ellipsis,
             ),
           ),

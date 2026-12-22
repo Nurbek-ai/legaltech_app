@@ -19,6 +19,7 @@ import '../shared/user_profile.dart';
 class CrmBundle {
   const CrmBundle({
     required this.contract,
+    this.additionalContracts = const <CrmAdditionalContract>[],
     this.cases = const <CrmCase>[],
     this.caseActions = const <CrmCaseAction>[],
     this.hearings = const <CrmHearing>[],
@@ -29,6 +30,7 @@ class CrmBundle {
   });
 
   final CrmContract contract;
+  final List<CrmAdditionalContract> additionalContracts;
   final List<CrmCase> cases;
   final List<CrmCaseAction> caseActions;
   final List<CrmHearing> hearings;
@@ -39,6 +41,7 @@ class CrmBundle {
 
   CrmBundle copyWith({
     CrmContract? contract,
+    List<CrmAdditionalContract>? additionalContracts,
     List<CrmCase>? cases,
     List<CrmCaseAction>? caseActions,
     List<CrmHearing>? hearings,
@@ -49,6 +52,7 @@ class CrmBundle {
   }) {
     return CrmBundle(
       contract: contract ?? this.contract,
+      additionalContracts: additionalContracts ?? this.additionalContracts,
       cases: cases ?? this.cases,
       caseActions: caseActions ?? this.caseActions,
       hearings: hearings ?? this.hearings,
@@ -275,6 +279,18 @@ class CrmRepository {
                 .eq('contract_id', contractId)
                 .order('tx_date', ascending: false)
             : Future<List<dynamic>>.value(const <dynamic>[]),
+        () async {
+          try {
+            return await _db
+                .from('crm_additional_contracts')
+                .select()
+                .eq('contract_id', contractId)
+                .order('contract_date', ascending: false)
+                .order('created_at', ascending: false);
+          } catch (_) {
+            return const <dynamic>[];
+          }
+        }(),
       ]);
 
       final cases = futures[0]
@@ -301,9 +317,16 @@ class CrmRepository {
           .whereType<Map>()
           .map((m) => CrmTransaction.fromJson(Map<String, dynamic>.from(m)))
           .toList();
+      final additionalContracts = futures[6]
+          .whereType<Map>()
+          .map((m) =>
+              CrmAdditionalContract.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
 
       notifier.value = CrmBundle(
         contract: contract,
+        additionalContracts:
+            List<CrmAdditionalContract>.unmodifiable(additionalContracts),
         cases: List<CrmCase>.unmodifiable(cases),
         caseActions: List<CrmCaseAction>.unmodifiable(caseActions),
         hearings: List<CrmHearing>.unmodifiable(hearings),
@@ -325,6 +348,7 @@ class CrmRepository {
     final channel = _db.channel('crm_folder_$contractId');
     for (final table in const <String>[
       'crm_contracts',
+      'crm_additional_contracts',
       'crm_cases',
       'crm_case_actions',
       'crm_hearings',
@@ -454,6 +478,46 @@ class CrmRepository {
       return null;
     } catch (e) {
       return "Harakatni o'chirishda xatolik: $e";
+    }
+  }
+
+  // Module 1B: Additional Contracts CRUD
+  Future<String?> saveAdditionalContract(
+    CrmAdditionalContract item, {
+    bool isNew = false,
+  }) async {
+    try {
+      final payload = item.toWriteJson();
+      final uid = _db.auth.currentUser?.id ?? '';
+      if (isNew || item.id.isEmpty) {
+        if (uid.isNotEmpty) payload['created_by'] = uid;
+        await _db.from('crm_additional_contracts').insert(payload);
+      } else {
+        await _db
+            .from('crm_additional_contracts')
+            .update(payload)
+            .eq('id', item.id);
+      }
+      await loadContractBundle(item.contractId);
+      return null;
+    } catch (e) {
+      return "Qo'shimcha shartnomani saqlashda xatolik: $e";
+    }
+  }
+
+  Future<String?> deleteAdditionalContract(
+    String contractId,
+    String additionalContractId,
+  ) async {
+    try {
+      await _db
+          .from('crm_additional_contracts')
+          .delete()
+          .eq('id', additionalContractId);
+      await loadContractBundle(contractId);
+      return null;
+    } catch (e) {
+      return "Qo'shimcha shartnomani o'chirishda xatolik: $e";
     }
   }
 
