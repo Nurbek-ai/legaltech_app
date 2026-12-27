@@ -145,6 +145,29 @@ class ConsultationSlotMath {
   }
 }
 
+enum AdvocateLiveStatusKind {
+  court,
+  consultation,
+  manualBlock,
+  available,
+}
+
+class AdvocateLiveStatus {
+  const AdvocateLiveStatus({
+    required this.kind,
+    required this.badgeLabel,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final AdvocateLiveStatusKind kind;
+  final String badgeLabel;
+  final String title;
+  final String subtitle;
+
+  bool get isBusy => kind != AdvocateLiveStatusKind.available;
+}
+
 class AdvocateBlockedSlot {
   final String id;
   final String advocateId;
@@ -152,6 +175,7 @@ class AdvocateBlockedSlot {
   final String dateKey;
   final int? hourValue;
   final int? slotIndex;
+  final String? sourceHearingId;
   final DateTime createdAt;
 
   const AdvocateBlockedSlot({
@@ -161,8 +185,12 @@ class AdvocateBlockedSlot {
     required this.dateKey,
     this.hourValue,
     this.slotIndex,
+    this.sourceHearingId,
     required this.createdAt,
   });
+
+  bool get isCourtHearingBlock =>
+      sourceHearingId != null && sourceHearingId!.trim().isNotEmpty;
 
   String get uniqueKey =>
       '${advocateId.trim()}|$blockType|$dateKey|${hourValue ?? -1}|${slotIndex ?? -1}';
@@ -181,6 +209,7 @@ class AdvocateBlockedSlot {
     'date_key': dateKey,
     'hour_value': hourValue,
     'slot_index': slotIndex,
+    'source_hearing_id': sourceHearingId,
     'created_at': createdAt.toUtc().toIso8601String(),
   };
 
@@ -192,6 +221,7 @@ class AdvocateBlockedSlot {
       dateKey: map['date_key']?.toString() ?? '',
       hourValue: (map['hour_value'] as num?)?.toInt(),
       slotIndex: (map['slot_index'] as num?)?.toInt(),
+      sourceHearingId: map['source_hearing_id']?.toString(),
       createdAt:
           DateTime.tryParse(map['created_at']?.toString() ?? '')?.toLocal() ??
           DateTime.now(),
@@ -505,6 +535,118 @@ class ConsultationRepository {
     } catch (e) {
       debugPrint('refreshBlockedSlots warning: $e');
     }
+  }
+
+  /// Resolves an advocate's real-time availability status without exposing
+  /// confidential case details of other clients.
+  AdvocateLiveStatus resolveAdvocateLiveStatus(
+    String advocateId, [
+    DateTime? now,
+  ]) {
+    final t = now ?? DateTime.now();
+    final dKey = ConsultationSlotMath.dateKeyOf(t);
+    final hour = t.hour;
+    final slotIdx = (t.minute ~/ 20).clamp(0, 2);
+
+    String fmtHm(DateTime dt) =>
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+    final advBlocks = blockedSlots.value
+        .where(
+          (b) => YanRoleDataCatalog.isSameParticipant(b.advocateId, advocateId),
+        )
+        .toList(growable: false);
+
+    // 1. Court / procedural hearing block (auto-synced from crm_hearings)
+    AdvocateBlockedSlot? activeCourtBlock;
+    for (final b in advBlocks) {
+      if (b.isCourtHearingBlock && b.blocksSlot(dKey, hour, slotIdx)) {
+        activeCourtBlock = b;
+        break;
+      }
+    }
+    if (activeCourtBlock != null) {
+      final hearingId = activeCourtBlock.sourceHearingId!.trim();
+      DateTime? latestEnd;
+      for (final b in advBlocks) {
+        if (b.sourceHearingId?.trim() == hearingId &&
+            b.dateKey == dKey &&
+            b.hourValue != null &&
+            b.slotIndex != null) {
+          final end = ConsultationSlotMath.slotStartDateTime(
+            b.dateKey,
+            b.hourValue!,
+            b.slotIndex!,
+          ).add(const Duration(minutes: 20));
+          if (latestEnd == null || end.isAfter(latestEnd)) {
+            latestEnd = end;
+          }
+        }
+      }
+      return AdvocateLiveStatus(
+        kind: AdvocateLiveStatusKind.court,
+        badgeLabel: 'Band',
+        title: 'Sud / protsessual jarayonda',
+        subtitle: latestEnd != null
+            ? '${fmtHm(latestEnd)} gacha band'
+            : 'Hozirda sud yoki protsessual jarayonda',
+      );
+    }
+
+    // 2. Live 19-min client consultation
+    for (final c in consultations.value) {
+      if (YanRoleDataCatalog.isSameParticipant(c.advocateId, advocateId) &&
+          c.isWithinLiveWindow(t)) {
+        return AdvocateLiveStatus(
+          kind: AdvocateLiveStatusKind.consultation,
+          badgeLabel: 'Band',
+          title: 'Hozirda konsultatsiyada',
+          subtitle: '${fmtHm(c.slotEnd)} gacha band',
+        );
+      }
+    }
+
+    // 3. Manual calendar block (day, hour, or slot)
+    AdvocateBlockedSlot? activeManualBlock;
+    for (final b in advBlocks) {
+      if (!b.isCourtHearingBlock && b.blocksSlot(dKey, hour, slotIdx)) {
+        activeManualBlock = b;
+        break;
+      }
+    }
+    if (activeManualBlock != null) {
+      String untilText = 'Bugun kun davomida yangi murojaatlarni qabul qilmaydi.';
+      if (activeManualBlock.blockType == 'hour' &&
+          activeManualBlock.hourValue != null) {
+        final nextHour = (activeManualBlock.hourValue! + 1) % 24;
+        untilText =
+            '${nextHour.toString().padLeft(2, '0')}:00 gacha yangi murojaatlarni qabul qilmaydi.';
+      } else if (activeManualBlock.blockType == 'slot' &&
+          activeManualBlock.hourValue != null &&
+          activeManualBlock.slotIndex != null) {
+        final end = ConsultationSlotMath.slotEndDateTime(
+          activeManualBlock.dateKey,
+          activeManualBlock.hourValue!,
+          activeManualBlock.slotIndex!,
+        );
+        untilText =
+            '${fmtHm(end)} gacha yangi murojaatlarni qabul qilmaydi.';
+      }
+      return AdvocateLiveStatus(
+        kind: AdvocateLiveStatusKind.manualBlock,
+        badgeLabel: 'Band',
+        title: "Taqvim bo'yicha band",
+        subtitle: untilText,
+      );
+    }
+
+    // 4. Available
+    return const AdvocateLiveStatus(
+      kind: AdvocateLiveStatusKind.available,
+      badgeLabel: "Bo'sh",
+      title: 'Hozirda faoliyat yuritmoqda',
+      subtitle: 'Murojaat qilishingiz va hujjatlaringizni yuborishingiz mumkin.',
+    );
   }
 
   bool isDayBlocked(String advocateId, String dateKey) {

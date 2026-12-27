@@ -782,7 +782,7 @@ async function renderFirmDashboard(box) {
               return `<div class="py-2.5 flex items-center justify-between gap-3">
                 <div>
                   <div class="text-sm font-medium text-[#0F172A]">${esc(h.event_type)} • ${esc(c?.client_name || 'Mijoz')}</div>
-                  <div class="text-xs text-[#64748B]">${fmtDateTime(h.hearing_datetime)} ${h.location_or_link ? '• ' + esc(h.location_or_link) : ''}</div>
+                  <div class="text-xs text-[#64748B]">${fmtHearingRange(h)} ${h.location_or_link ? '• ' + esc(h.location_or_link) : ''}</div>
                 </div>
                 <button onclick="openContractFromAnywhere('${h.contract_id}','hearings')" class="btn-secondary py-1 px-2.5 text-xs">Ochish</button>
               </div>`;
@@ -832,7 +832,7 @@ async function renderFirmCalendar(box) {
             ${(hearings && hearings.length) ? hearings.map(h => {
               const c = cMap[h.contract_id];
               return `<tr>
-                <td class="font-semibold text-[#0F172A] whitespace-nowrap">${fmtDateTime(h.hearing_datetime)}</td>
+                <td class="font-semibold text-[#0F172A] whitespace-nowrap">${fmtHearingRange(h)}</td>
                 <td><div class="font-medium text-[#0F172A]">${esc(c?.client_name || '—')}</div><div class="text-xs text-[#64748B]">${esc(c?.case_code || '')}</div></td>
                 <td>${esc(h.event_type)}</td>
                 <td class="text-[#475569]">${esc(h.location_or_link || '—')}</td>
@@ -1648,7 +1648,7 @@ function renderHearings(el, hearings, cases) {
           <tbody>
             ${hearings.length ? hearings.map(h => `
               <tr>
-                <td class="font-semibold text-[#0F172A] whitespace-nowrap">${fmtDateTime(h.hearing_datetime)}</td>
+                <td class="font-semibold text-[#0F172A] whitespace-nowrap">${fmtHearingRange(h)}</td>
                 <td class="whitespace-nowrap">${esc(caseMap[h.case_id] || '—')}</td>
                 <td>${esc(h.event_type)}</td>
                 <td class="text-[#475569]">${esc(h.location_or_link || '—')}</td>
@@ -1668,7 +1668,7 @@ function renderHearings(el, hearings, cases) {
         ${hearings.length ? hearings.map(h => `
           <div class="p-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/60 space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-[#2563EB] inline-flex items-center gap-1"><i data-lucide="calendar" class="w-3.5 h-3.5"></i> ${fmtDateTime(h.hearing_datetime)}</span>
+              <span class="text-xs font-semibold text-[#2563EB] inline-flex items-center gap-1"><i data-lucide="calendar" class="w-3.5 h-3.5"></i> ${fmtHearingRange(h)}</span>
               <span class="pill ${statusPillClass(h.status)}">${esc(h.status)}</span>
             </div>
             <div class="font-semibold text-sm text-[#0F172A]">${esc(h.event_type)}</div>
@@ -2352,6 +2352,21 @@ async function saveCaseAction(e, caseId, actionId, orderNum) {
   await refreshActiveBundle();
 }
 
+function fmtHearingRange(h) {
+  if (!h?.hearing_datetime) return '—';
+  const start = fmtDateTime(h.hearing_datetime);
+  if (h.hearing_end_datetime) {
+    const sDate = new Date(h.hearing_datetime);
+    const eDate = new Date(h.hearing_end_datetime);
+    const sameDay = sDate.toDateString() === eDate.toDateString();
+    const endStr = sameDay
+      ? `${String(eDate.getHours()).padStart(2, '0')}:${String(eDate.getMinutes()).padStart(2, '0')}`
+      : fmtDateTime(h.hearing_end_datetime);
+    return `${start} – ${endStr}`;
+  }
+  return `${start} (2 soat band)`;
+}
+
 function openHearingModal(id) {
   const h = id ? state.bundle.hearings.find(x => x.id === id) : {};
   const toLocalInp = v => v ? new Date(new Date(v) - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
@@ -2359,8 +2374,19 @@ function openHearingModal(id) {
   openModal(id ? 'Majlisni tahrirlash' : 'Yangi sud / tergov sanasi', `
     <form onsubmit="saveHearing(event, '${id || ''}')" class="space-y-3.5 text-xs">
       <div class="grid sm:grid-cols-2 gap-3">
-        <div><label class="font-medium text-[#475569]">Tegishli ish</label><select id="h_case" class="crm-input mt-1">${caseOpts}</select></div>
-        <div><label class="font-medium text-[#475569]">Sana va vaqti *</label><input id="h_dt" type="datetime-local" required value="${toLocalInp(h.hearing_datetime)}" class="crm-input mt-1" /></div>
+        <div class="sm:col-span-2"><label class="font-medium text-[#475569]">Tegishli ish</label><select id="h_case" class="crm-input mt-1">${caseOpts}</select></div>
+        <div>
+          <label class="font-medium text-[#475569]">Boshlanish vaqti *</label>
+          <input id="h_dt" type="datetime-local" required value="${toLocalInp(h.hearing_datetime)}" class="crm-input mt-1" />
+        </div>
+        <div>
+          <label class="font-medium text-[#475569]">Tugash vaqti (ixtiyoriy)</label>
+          <input id="h_end_dt" type="datetime-local" value="${toLocalInp(h.hearing_end_datetime)}" class="crm-input mt-1" />
+        </div>
+        <div class="sm:col-span-2 px-3 py-2 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] text-[#1E40AF]">
+          <i data-lucide="calendar-clock" class="w-3.5 h-3.5 inline mr-1"></i>
+          Ushbu vaqt oralig'ida mijozlar konsultatsiya band qila olmaydi. Tugash vaqti kiritilmasa, avtomatik <strong>2 soat</strong> yopiladi.
+        </div>
         <div><label class="font-medium text-[#475569]">Tadbir turi</label><select id="h_type" class="crm-input mt-1">${optionsHtml(CATALOGS.hearingEventTypes, h.event_type || 'Asosiy sud majlisi')}</select></div>
         <div><label class="font-medium text-[#475569]">Holati</label><select id="h_status" class="crm-input mt-1">${optionsHtml(CATALOGS.hearingStatuses, h.status || 'Rejalashtirilgan')}</select></div>
         <div><label class="font-medium text-[#475569]">Sud / Zal / Zoom</label><input id="h_loc" value="${esc(h.location_or_link || '')}" class="crm-input mt-1" /></div>
@@ -2377,11 +2403,18 @@ function openHearingModal(id) {
 
 async function saveHearing(e, id) {
   e.preventDefault();
+  const startDt = new Date(document.getElementById('h_dt').value);
+  const endVal = document.getElementById('h_end_dt')?.value || '';
+  const endDt = endVal ? new Date(endVal) : null;
+  if (endDt && endDt <= startDt) {
+    return alert("Tugash vaqti boshlanish vaqtidan keyin bo'lishi kerak.");
+  }
   const nextVal = document.getElementById('h_next').value;
   const payload = {
     contract_id: state.activeContractId,
     case_id: document.getElementById('h_case').value || null,
-    hearing_datetime: new Date(document.getElementById('h_dt').value).toISOString(),
+    hearing_datetime: startDt.toISOString(),
+    hearing_end_datetime: endDt ? endDt.toISOString() : null,
     event_type: document.getElementById('h_type').value,
     status: document.getElementById('h_status').value,
     location_or_link: document.getElementById('h_loc').value.trim(),

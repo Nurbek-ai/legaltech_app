@@ -13446,7 +13446,122 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     }
 
     final futureInfo = fetchPeerPublicInfo();
+    if (peerIsAdvocate) {
+      unawaited(ConsultationRepository.instance.ensureInitialized());
+      unawaited(ConsultationRepository.instance.refreshAll());
+    }
     String selectedFilter = 'all'; // 'all' | 'mine' | 'peer'
+    int selectedInfoTab = 0; // 0: Asosiy ma'lumotlar | 1: Kasbiy ma'lumotlar
+
+    const Color kPrimaryBlue = Color(0xFF147DD1);
+    const Color kDarkNavy = Color(0xFF102B50);
+    const Color kSecondaryBg = Color(0xFFF3F7FC);
+    const Color kLightBorder = Color(0xFFDCE8F7);
+    const Color kLabelMuted = Color(0xFF5A7190);
+
+    IconData docFileIcon(String fileName, bool isAriza) {
+      if (isAriza) return Icons.assignment_turned_in_outlined;
+      final lower = fileName.toLowerCase();
+      if (lower.endsWith('.pdf')) return Icons.picture_as_pdf_outlined;
+      if (lower.endsWith('.jpg') ||
+          lower.endsWith('.jpeg') ||
+          lower.endsWith('.png') ||
+          lower.endsWith('.webp')) {
+        return Icons.image_outlined;
+      }
+      return Icons.description_outlined;
+    }
+
+    Widget buildProfileInfoRow({
+      required IconData icon,
+      required String label,
+      required String value,
+      bool showCopy = false,
+      bool showDivider = true,
+    }) {
+      return Column(
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Icon(icon, size: 18, color: kLabelMuted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
+                      color: kLabelMuted,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: showCopy
+                      ? SelectableText(
+                          value,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: kDarkNavy,
+                          ),
+                        )
+                      : Text(
+                          value,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: kDarkNavy,
+                          ),
+                        ),
+                ),
+                if (showCopy) ...<Widget>[
+                  const SizedBox(width: 6),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () async {
+                        await Clipboard.setData(ClipboardData(text: value));
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Litsenziya / STIR raqami nusxalandi'),
+                            behavior: SnackBarBehavior.floating,
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                      },
+                      child: const SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Icon(
+                          Icons.copy_rounded,
+                          size: 18,
+                          color: kPrimaryBlue,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (showDivider)
+            const Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: Color(0xFFEDF3FA),
+            ),
+        ],
+      );
+    }
 
     if (!mounted) return;
     await showModalBottomSheet<void>(
@@ -13474,13 +13589,113 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                 final expYears = (info?['exp'] as int?) ?? peerExpYears;
                 final bio = (info?['bio'] as String?) ?? peerBio;
 
+                final cleanLicense = license
+                    .replaceFirst(RegExp(r'^STIR\s*:\s*', caseSensitive: false), '')
+                    .trim();
+
+                // Build rows for Tab 0 (Asosiy ma'lumotlar) & Tab 1 (Kasbiy ma'lumotlar)
+                final basicRows = <Widget>[
+                  buildProfileInfoRow(
+                    icon: Icons.calendar_today_outlined,
+                    label: "Tug'ilgan sana",
+                    value: birthDate.isEmpty ? 'Kiritilmagan' : birthDate,
+                    showDivider: peerIsAdvocate && bio.isNotEmpty,
+                  ),
+                  if (peerIsAdvocate && bio.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          const Row(
+                            children: <Widget>[
+                              Icon(
+                                Icons.info_outline_rounded,
+                                size: 17,
+                                color: kLabelMuted,
+                              ),
+                              SizedBox(width: 8),
+                              Text(
+                                'Advokat haqida',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: kLabelMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            bio,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              color: kDarkNavy,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ];
+
+                final proEntries = <({
+                  IconData icon,
+                  String label,
+                  String value,
+                  bool copyable,
+                })>[
+                  if (spec.isNotEmpty)
+                    (
+                      icon: Icons.layers_outlined,
+                      label: 'Mutaxassisligi',
+                      value: spec,
+                      copyable: false,
+                    ),
+                  if (expYears > 0)
+                    (
+                      icon: Icons.bar_chart_rounded,
+                      label: 'Ish tajribasi',
+                      value: '$expYears yil',
+                      copyable: false,
+                    ),
+                  if (cleanLicense.isNotEmpty)
+                    (
+                      icon: Icons.badge_outlined,
+                      label: 'Litsenziya raqami (STIR)',
+                      value: cleanLicense,
+                      copyable: true,
+                    ),
+                ];
+
+                final proRows = <Widget>[
+                  if (proEntries.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        "Kasbiy ma'lumotlar kiritilmagan.",
+                        style: TextStyle(fontSize: 13, color: kLabelMuted),
+                      ),
+                    )
+                  else
+                    for (int i = 0; i < proEntries.length; i++)
+                      buildProfileInfoRow(
+                        icon: proEntries[i].icon,
+                        label: proEntries[i].label,
+                        value: proEntries[i].value,
+                        showCopy: proEntries[i].copyable,
+                        showDivider: i < proEntries.length - 1,
+                      ),
+                ];
+
                 return Container(
                   constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(context).size.height * 0.88,
+                    maxHeight: MediaQuery.of(context).size.height * 0.90,
                   ),
                   decoration: const BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                    borderRadius:
+                        BorderRadius.vertical(top: Radius.circular(28)),
                   ),
                   child: SafeArea(
                     top: false,
@@ -13489,15 +13704,15 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                       children: <Widget>[
                         const SizedBox(height: 10),
                         Container(
-                          width: 42,
-                          height: 4,
+                          width: 44,
+                          height: 4.5,
                           decoration: BoxDecoration(
-                            color: const Color(0xFFCBD5E1),
+                            color: const Color(0xFFBAC8DB),
                             borderRadius: BorderRadius.circular(99),
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                          padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
                           child: Row(
                             children: <Widget>[
                               Expanded(
@@ -13506,179 +13721,378 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                                       ? 'Advokat profili va hujjatlar'
                                       : 'Mijoz profili va hujjatlar',
                                   style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
-                                    color: YanColors.primaryNavy,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: kDarkNavy,
+                                    letterSpacing: -0.2,
                                   ),
                                 ),
                               ),
-                              IconButton(
-                                onPressed: () => Navigator.pop(sheetCtx),
-                                icon: const Icon(
-                                  Icons.close_rounded,
-                                  color: YanColors.mutedText,
+                              Material(
+                                color: kSecondaryBg,
+                                shape: const CircleBorder(),
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => Navigator.pop(sheetCtx),
+                                  child: Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: kLightBorder),
+                                    ),
+                                    child: const Icon(
+                                      Icons.close_rounded,
+                                      size: 20,
+                                      color: kDarkNavy,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const Divider(height: 1, color: Color(0xFFE8EFF7)),
+                        const Divider(height: 1, color: kLightBorder),
                         Expanded(
                           child: ListView(
                             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                             children: <Widget>[
-                              // Public Profile Summary (NO location, NO phone, NO passport/private data)
+                              // 1. Advocate Identity Card
                               Container(
                                 padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF5F8FC),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: YanColors.border),
+                                  color: kSecondaryBg,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(color: kLightBorder),
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
                                   children: <Widget>[
-                                    Row(
+                                    Stack(
+                                      clipBehavior: Clip.none,
                                       children: <Widget>[
-                                        _LawyerAvatarPortrait(
-                                          initials: widget.lawyer.initials,
-                                          avatarBase64: avatarB64,
-                                          avatarUrl: widget.lawyer.avatarUrl,
-                                          isOnline: _isPeerOnline && _isMyAppInForeground,
-                                          size: 58,
+                                        Container(
+                                          padding: const EdgeInsets.all(2),
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: kLightBorder,
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                          child: _LawyerAvatarPortrait(
+                                            initials: widget.lawyer.initials,
+                                            avatarBase64: avatarB64,
+                                            avatarUrl: widget.lawyer.avatarUrl,
+                                            isOnline: _isPeerOnline &&
+                                                _isMyAppInForeground,
+                                            size: 60,
+                                          ),
                                         ),
-                                        const SizedBox(width: 14),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: <Widget>[
-                                              Row(
-                                                children: <Widget>[
-                                                  Flexible(
-                                                    child: Text(
-                                                      displayName,
-                                                      style: const TextStyle(
-                                                        fontSize: 17,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        color: YanColors
-                                                            .primaryNavy,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 5),
-                                                  const Icon(
-                                                    Icons.verified_rounded,
-                                                    size: 17,
-                                                    color:
-                                                        YanColors.primaryBlue,
-                                                  ),
-                                                ],
+                                        if (peerIsAdvocate)
+                                          Positioned(
+                                            right: -2,
+                                            bottom: -2,
+                                            child: Container(
+                                              width: 22,
+                                              height: 22,
+                                              decoration: BoxDecoration(
+                                                color: kPrimaryBlue,
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: Colors.white,
+                                                  width: 2,
+                                                ),
                                               ),
-                                              const SizedBox(height: 4),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 9,
-                                                  vertical: 3,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(0xFFEAF3FC),
-                                                  borderRadius:
-                                                      BorderRadius.circular(999),
-                                                ),
+                                              child: const Icon(
+                                                Icons.check_rounded,
+                                                size: 13,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          Row(
+                                            children: <Widget>[
+                                              Flexible(
                                                 child: Text(
+                                                  displayName,
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: kDarkNavy,
+                                                    letterSpacing: -0.2,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (peerIsAdvocate) ...<Widget>[
+                                                const SizedBox(width: 5),
+                                                const Icon(
+                                                  Icons.verified_rounded,
+                                                  size: 18,
+                                                  color: kPrimaryBlue,
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFE6F1FC),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              border: Border.all(
+                                                color: kLightBorder,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: <Widget>[
+                                                Icon(
+                                                  peerIsAdvocate
+                                                      ? Icons.balance_rounded
+                                                      : Icons.person_outline_rounded,
+                                                  size: 13.5,
+                                                  color: kPrimaryBlue,
+                                                ),
+                                                const SizedBox(width: 5),
+                                                Text(
                                                   peerIsAdvocate
                                                       ? 'Rasmiy advokat'
                                                       : 'Mijoz',
                                                   style: const TextStyle(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w800,
-                                                    color:
-                                                        YanColors.primaryBlue,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: kPrimaryBlue,
                                                   ),
                                                 ),
-                                              ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                          if (peerIsAdvocate) ...<Widget>[
+                                            const SizedBox(height: 6),
+                                            const Text(
+                                              'Advokatlik faoliyati litsenziyasi mavjud',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w500,
+                                                color: kLabelMuted,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
                                     ),
-                                    const SizedBox(height: 14),
-                                    const Divider(
-                                      height: 1,
-                                      color: Color(0xFFDCE6F2),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    _DetailInfoRow(
-                                      label: 'Tug‘ilgan sana',
-                                      value: birthDate.isEmpty
-                                          ? 'Kiritilmagan'
-                                          : birthDate,
-                                    ),
-                                    if (peerIsAdvocate && spec.isNotEmpty)
-                                      _DetailInfoRow(
-                                        label: 'Mutaxassisligi',
-                                        value: spec,
-                                      ),
-                                    if (peerIsAdvocate && expYears > 0)
-                                      _DetailInfoRow(
-                                        label: 'Ish tajribasi',
-                                        value: '$expYears yil',
-                                      ),
-                                    if (peerIsAdvocate && license.isNotEmpty)
-                                      _DetailInfoRow(
-                                        label: 'Litsenziya raqami',
-                                        value: license,
-                                      ),
-                                    if (peerIsAdvocate && bio.isNotEmpty) ...<Widget>[
-                                      const SizedBox(height: 8),
-                                      const Text(
-                                        'Advokat haqida',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: YanColors.mutedText,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        bio,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          color: YanColors.primaryNavy,
-                                          height: 1.45,
-                                        ),
-                                      ),
-                                    ],
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: 20),
 
-                              // Shared Documents Header + Filter Pills
+                              // 2. Real-time Availability Status Card
+                              if (peerIsAdvocate) ...<Widget>[
+                                const SizedBox(height: 14),
+                                _AdvocateLiveStatusBanner(
+                                  advocateId: widget.lawyer.id,
+                                ),
+                              ],
+
+                              // 3. Organised Profile Information (2 Tabs)
+                              const SizedBox(height: 16),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(color: kLightBorder),
+                                ),
+                                child: Column(
+                                  children: <Widget>[
+                                    if (peerIsAdvocate) ...<Widget>[
+                                      Container(
+                                        decoration: const BoxDecoration(
+                                          color: kSecondaryBg,
+                                          borderRadius: BorderRadius.vertical(
+                                            top: Radius.circular(17),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: <Widget>[
+                                            for (final tab in const <(
+                                              int,
+                                              IconData,
+                                              String,
+                                            )>[
+                                              (
+                                                0,
+                                                Icons.person_rounded,
+                                                "Asosiy ma'lumotlar",
+                                              ),
+                                              (
+                                                1,
+                                                Icons.work_outline_rounded,
+                                                "Kasbiy ma'lumotlar",
+                                              ),
+                                            ])
+                                              Expanded(
+                                                child: InkWell(
+                                                  borderRadius:
+                                                      BorderRadius.vertical(
+                                                    top: Radius.circular(17),
+                                                  ),
+                                                  onTap: () => setSheetState(
+                                                    () =>
+                                                        selectedInfoTab = tab.$1,
+                                                  ),
+                                                  child: AnimatedContainer(
+                                                    duration: const Duration(
+                                                      milliseconds: 180,
+                                                    ),
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                      minHeight: 44,
+                                                    ),
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 11,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: selectedInfoTab ==
+                                                              tab.$1
+                                                          ? Colors.white
+                                                          : Colors.transparent,
+                                                      borderRadius:
+                                                          const BorderRadius
+                                                              .vertical(
+                                                        top:
+                                                            Radius.circular(17),
+                                                      ),
+                                                      border: Border(
+                                                        bottom: BorderSide(
+                                                          color:
+                                                              selectedInfoTab ==
+                                                                      tab.$1
+                                                                  ? kPrimaryBlue
+                                                                  : kLightBorder,
+                                                          width:
+                                                              selectedInfoTab ==
+                                                                      tab.$1
+                                                                  ? 2.5
+                                                                  : 1,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisAlignment:
+                                                          MainAxisAlignment
+                                                              .center,
+                                                      children: <Widget>[
+                                                        Icon(
+                                                          tab.$2,
+                                                          size: 16,
+                                                          color: selectedInfoTab ==
+                                                                  tab.$1
+                                                              ? kPrimaryBlue
+                                                              : kLabelMuted,
+                                                        ),
+                                                        const SizedBox(width: 6),
+                                                        Flexible(
+                                                          child: Text(
+                                                            tab.$3,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 12.5,
+                                                              fontWeight:
+                                                                  selectedInfoTab ==
+                                                                          tab.$1
+                                                                      ? FontWeight
+                                                                          .w700
+                                                                      : FontWeight
+                                                                          .w600,
+                                                              color: selectedInfoTab ==
+                                                                      tab.$1
+                                                                  ? kPrimaryBlue
+                                                                  : kLabelMuted,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      ...(selectedInfoTab == 0
+                                          ? basicRows
+                                          : proRows),
+                                    ] else
+                                      ...basicRows,
+                                  ],
+                                ),
+                              ),
+
+                              const SizedBox(height: 22),
+
+                              // 4. Documents Section Header + Count Pill
                               Row(
                                 children: <Widget>[
                                   const Icon(
-                                    Icons.folder_copy_outlined,
-                                    size: 18,
-                                    color: YanColors.primaryBlue,
+                                    Icons.file_copy_outlined,
+                                    size: 19,
+                                    color: kPrimaryBlue,
                                   ),
-                                  const SizedBox(width: 7),
-                                  Expanded(
+                                  const SizedBox(width: 8),
+                                  const Expanded(
                                     child: Text(
-                                      'Yuborilgan hujjatlar (${sharedDocs.length})',
+                                      'Hujjatlar',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        color: kDarkNavy,
+                                      ),
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: kSecondaryBg,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(color: kLightBorder),
+                                    ),
+                                    child: Text(
+                                      '${sharedDocs.length} ta hujjat',
                                       style: const TextStyle(
-                                        fontSize: 15.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: YanColors.primaryNavy,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: kDarkNavy,
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 12),
+
+                              // Segmented Document Filter Tabs
                               SingleChildScrollView(
                                 scrollDirection: Axis.horizontal,
                                 child: Row(
@@ -13689,36 +14103,54 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                                       ('peer', 'Suhbatdosh yuborgan'),
                                     ])
                                       Padding(
-                                        padding: const EdgeInsets.only(right: 8),
-                                        child: GestureDetector(
-                                          onTap: () => setSheetState(
-                                            () => selectedFilter = entry.$1,
-                                          ),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 13,
-                                              vertical: 7,
+                                        padding:
+                                            const EdgeInsets.only(right: 8),
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(22),
+                                            onTap: () => setSheetState(
+                                              () => selectedFilter = entry.$1,
                                             ),
-                                            decoration: BoxDecoration(
-                                              color: selectedFilter == entry.$1
-                                                  ? YanColors.primaryBlue
-                                                  : const Color(0xFFF5F8FC),
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
-                                              border: Border.all(
-                                                color: selectedFilter == entry.$1
-                                                    ? YanColors.primaryBlue
-                                                    : YanColors.border,
+                                            child: AnimatedContainer(
+                                              duration: const Duration(
+                                                milliseconds: 180,
                                               ),
-                                            ),
-                                            child: Text(
-                                              entry.$2,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                                color: selectedFilter == entry.$1
-                                                    ? Colors.white
-                                                    : YanColors.primaryNavy,
+                                              constraints: const BoxConstraints(
+                                                minHeight: 40,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 16,
+                                                vertical: 9,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    selectedFilter == entry.$1
+                                                        ? kPrimaryBlue
+                                                        : kSecondaryBg,
+                                                borderRadius:
+                                                    BorderRadius.circular(22),
+                                                border: Border.all(
+                                                  color:
+                                                      selectedFilter == entry.$1
+                                                          ? kPrimaryBlue
+                                                          : kLightBorder,
+                                                ),
+                                              ),
+                                              child: Center(
+                                                child: Text(
+                                                  entry.$2,
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: selectedFilter ==
+                                                            entry.$1
+                                                        ? Colors.white
+                                                        : kDarkNavy,
+                                                  ),
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -13727,129 +14159,171 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 14),
 
+                              // Empty State or Document Cards
                               if (filteredDocs.isEmpty)
                                 Container(
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF8FAFC),
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(color: YanColors.border),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 24,
                                   ),
-                                  child: const Text(
-                                    'Hozircha yuborilgan hujjatlar yo‘q.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: YanColors.mutedText,
-                                    ),
+                                  decoration: BoxDecoration(
+                                    color: kSecondaryBg,
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(color: kLightBorder),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Container(
+                                        width: 54,
+                                        height: 54,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFE6F1FC),
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                        ),
+                                        child: const Icon(
+                                          Icons.folder_open_rounded,
+                                          size: 28,
+                                          color: kPrimaryBlue,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      const Text(
+                                        'Hozircha hujjatlar mavjud emas',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: kDarkNavy,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      const Text(
+                                        'Ushbu suhbatda hali hech qanday hujjat yuborilmagan yoki qabul qilinmagan.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          height: 1.4,
+                                          color: kLabelMuted,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 )
                               else
                                 ...filteredDocs.map((doc) {
                                   final sentAt = doc['sentAt'] as DateTime;
                                   final isAriza = doc['kind'] == 'ariza';
+                                  final docName = doc['name'] as String;
                                   return Padding(
-                                    padding: const EdgeInsets.only(bottom: 9),
-                                    child: InkWell(
-                                      onTap: () {
-                                        Navigator.pop(sheetCtx);
-                                        if (isAriza) {
-                                          final am = doc['arizaMeta']
-                                              as _ArizaFileDeliveryMeta;
-                                          final accepted = am
-                                              .isEffectivelyAccepted(DateTime.now());
-                                          _openArizaFileInPhoneViewer(
-                                            am,
-                                            forceWatermarked: !accepted,
-                                          );
-                                        } else {
-                                          _openChatFile(
-                                            doc['fileMeta'] as Map<String, String>,
-                                          );
-                                        }
-                                      },
-                                      borderRadius: BorderRadius.circular(15),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(13),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius:
-                                              BorderRadius.circular(15),
-                                          border: Border.all(
-                                            color: YanColors.border,
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: Material(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(16),
+                                      child: InkWell(
+                                        onTap: () {
+                                          Navigator.pop(sheetCtx);
+                                          if (isAriza) {
+                                            final am = doc['arizaMeta']
+                                                as _ArizaFileDeliveryMeta;
+                                            final accepted = am
+                                                .isEffectivelyAccepted(
+                                              DateTime.now(),
+                                            );
+                                            _openArizaFileInPhoneViewer(
+                                              am,
+                                              forceWatermarked: !accepted,
+                                            );
+                                          } else {
+                                            _openChatFile(
+                                              doc['fileMeta']
+                                                  as Map<String, String>,
+                                            );
+                                          }
+                                        },
+                                        borderRadius: BorderRadius.circular(16),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(13),
+                                          decoration: BoxDecoration(
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            border:
+                                                Border.all(color: kLightBorder),
                                           ),
-                                        ),
-                                        child: Row(
-                                          children: <Widget>[
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 6,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: isAriza
-                                                    ? const Color(0xFFECFDF5)
-                                                    : const Color(0xFFEAF3FC),
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                              child: Text(
-                                                doc['typeLabel'] as String,
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w800,
+                                          child: Row(
+                                            children: <Widget>[
+                                              Container(
+                                                width: 42,
+                                                height: 42,
+                                                decoration: BoxDecoration(
                                                   color: isAriza
-                                                      ? const Color(0xFF059669)
-                                                      : YanColors.primaryBlue,
+                                                      ? const Color(0xFFECFDF5)
+                                                      : const Color(0xFFE6F1FC),
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                ),
+                                                child: Icon(
+                                                  docFileIcon(docName, isAriza),
+                                                  size: 21,
+                                                  color: isAriza
+                                                      ? const Color(0xFF16834B)
+                                                      : kPrimaryBlue,
                                                 ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 11),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: <Widget>[
-                                                  Text(
-                                                    doc['name'] as String,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      fontSize: 13.5,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color:
-                                                          YanColors.primaryNavy,
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: <Widget>[
+                                                    Text(
+                                                      docName,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 13.5,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: kDarkNavy,
+                                                      ),
                                                     ),
-                                                  ),
-                                                  const SizedBox(height: 3),
-                                                  Text(
-                                                    '${doc['senderLabel']} • ${fmtExactDate(sentAt)}',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      fontSize: 11.5,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color:
-                                                          YanColors.mutedText,
+                                                    const SizedBox(height: 3),
+                                                    Text(
+                                                      '${doc['senderLabel']} • ${fmtExactDate(sentAt)}',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                        color: kLabelMuted,
+                                                      ),
                                                     ),
-                                                  ),
-                                                ],
+                                                  ],
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            const Icon(
-                                              Icons.open_in_new_rounded,
-                                              size: 17,
-                                              color: YanColors.primaryBlue,
-                                            ),
-                                          ],
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  color: kSecondaryBg,
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                                child: const Icon(
+                                                  Icons.open_in_new_rounded,
+                                                  size: 17,
+                                                  color: kPrimaryBlue,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -26830,6 +27304,177 @@ class _CaseTeamManagementSheetState extends State<_CaseTeamManagementSheet> {
                 ),
               ),
           ],
+        );
+      },
+    );
+  }
+}
+
+class _AdvocateLiveStatusBanner extends StatelessWidget {
+  const _AdvocateLiveStatusBanner({required this.advocateId});
+
+  final String advocateId;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<List<AdvocateBlockedSlot>>(
+      valueListenable: ConsultationRepository.instance.blockedSlots,
+      builder: (context, _, __) {
+        return ValueListenableBuilder<List<ConsultationBooking>>(
+          valueListenable: ConsultationRepository.instance.consultations,
+          builder: (context, __, ___) {
+            final status = ConsultationRepository.instance
+                .resolveAdvocateLiveStatus(advocateId);
+
+            Color bg;
+            Color border;
+            Color iconBg;
+            Color accent;
+            IconData icon;
+            bool showClockPrefix = false;
+
+            switch (status.kind) {
+              case AdvocateLiveStatusKind.court:
+                bg = const Color(0xFFFFFBEB);
+                border = const Color(0xFFF6D98E);
+                iconBg = const Color(0xFFFEF3C7);
+                accent = const Color(0xFFD99519);
+                icon = Icons.gavel_rounded;
+                showClockPrefix = true;
+                break;
+              case AdvocateLiveStatusKind.consultation:
+                bg = const Color(0xFFEFF6FF);
+                border = const Color(0xFFBFDBFE);
+                iconBg = const Color(0xFFDBEAFE);
+                accent = const Color(0xFF147DD1);
+                icon = Icons.headset_mic_rounded;
+                showClockPrefix = true;
+                break;
+              case AdvocateLiveStatusKind.manualBlock:
+                bg = const Color(0xFFFEF2F2);
+                border = const Color(0xFFFACACA);
+                iconBg = const Color(0xFFFEE2E2);
+                accent = const Color(0xFFD83D3D);
+                icon = Icons.event_busy_rounded;
+                break;
+              case AdvocateLiveStatusKind.available:
+                bg = const Color(0xFFECFDF5);
+                border = const Color(0xFFA7E3C1);
+                iconBg = const Color(0xFFDCFCE7);
+                accent = const Color(0xFF16834B);
+                icon = Icons.event_available_rounded;
+                break;
+            }
+
+            final titleColor = status.kind == AdvocateLiveStatusKind.court
+                ? const Color(0xFF8C5308)
+                : accent;
+
+            return Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: border),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: iconBg,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Icon(icon, size: 22, color: accent),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            const Text(
+                              'Hozirgi holati',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                status.badgeLabel,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          status.title,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: titleColor,
+                          ),
+                        ),
+                        if (status.subtitle.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 3),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              if (showClockPrefix) ...<Widget>[
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 1.5),
+                                  child: Icon(
+                                    Icons.schedule_rounded,
+                                    size: 13.5,
+                                    color: titleColor,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  status.subtitle,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: showClockPrefix
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    height: 1.35,
+                                    color: showClockPrefix
+                                        ? titleColor
+                                        : const Color(0xFF334155),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         );
       },
     );
