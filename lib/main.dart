@@ -2953,12 +2953,10 @@ class _AccountPasswordSetupScreenState
         } catch (_) {}
       }
 
-      final shortUuid = createdUser != null
-          ? createdUser.id.substring(0, 8).toUpperCase()
-          : '8492';
+      final cleanUserId = createdUser?.id ?? '';
 
       userProfile.value = UserProfileData(
-        clientId: 'YAN-$shortUuid',
+        clientId: cleanUserId,
         displayName: widget.fullName,
         phone: widget.phoneNumber,
         email: dummyEmail,
@@ -3704,6 +3702,12 @@ class _MainDashboardState extends State<MainDashboard>
             'Bosh sahifa',
           ),
           _EnterpriseNavItem(
+            CupertinoIcons.chat_bubble_2,
+            CupertinoIcons.chat_bubble_2_fill,
+            'Chatlarim',
+            isChatTab: true,
+          ),
+          _EnterpriseNavItem(
             CupertinoIcons.doc_text,
             CupertinoIcons.doc_text_fill,
             'Arizalarim',
@@ -3725,6 +3729,12 @@ class _MainDashboardState extends State<MainDashboard>
             CupertinoIcons.house,
             CupertinoIcons.house_fill,
             'Bosh sahifa',
+          ),
+          _EnterpriseNavItem(
+            CupertinoIcons.chat_bubble_2,
+            CupertinoIcons.chat_bubble_2_fill,
+            'Chatlarim',
+            isChatTab: true,
           ),
           _EnterpriseNavItem(
             CupertinoIcons.doc_text,
@@ -3750,6 +3760,12 @@ class _MainDashboardState extends State<MainDashboard>
             'Bosh sahifa',
           ),
           _EnterpriseNavItem(
+            CupertinoIcons.chat_bubble_2,
+            CupertinoIcons.chat_bubble_2_fill,
+            'Chatlarim',
+            isChatTab: true,
+          ),
+          _EnterpriseNavItem(
             CupertinoIcons.checkmark_rectangle,
             CupertinoIcons.checkmark_rectangle_fill,
             'Vazifalar',
@@ -3770,10 +3786,17 @@ class _MainDashboardState extends State<MainDashboard>
 
   Widget _buildActiveScreen(UserProfileData profile) {
     final role = profile.roleType;
-    if (_selectedTab == 3) {
+    if (_selectedTab == 4) {
       return ProfilPage(
         key: const ValueKey<String>('tab-profil'),
-        onOpenAdvokatxona: () => setState(() => _selectedTab = 2),
+        onOpenAdvokatxona: () => setState(() => _selectedTab = 3),
+      );
+    }
+    if (_selectedTab == 1) {
+      return _ChatlarimTabView(
+        key: const ValueKey<String>('tab-chatlarim'),
+        profile: profile,
+        onOpenDirectory: () => setState(() => _selectedTab = 3),
       );
     }
 
@@ -3783,10 +3806,11 @@ class _MainDashboardState extends State<MainDashboard>
         if (_selectedTab == 0) {
           return BoshSahifaPage(
             key: const ValueKey<String>('client-home'),
-            onOpenAdvokatxona: () => setState(() => _selectedTab = 2),
+            onOpenAdvokatxona: () => setState(() => _selectedTab = 3),
+            onOpenProfil: () => setState(() => _selectedTab = 4),
           );
         }
-        if (_selectedTab == 1) {
+        if (_selectedTab == 2) {
           return _ArizalarimRoleView(
             key: const ValueKey<String>('client-arizalarim'),
             profile: profile,
@@ -3803,11 +3827,11 @@ class _MainDashboardState extends State<MainDashboard>
           return _AdvokatHomeRoleView(
             key: const ValueKey<String>('advokat-home'),
             profile: profile,
-            onOpenContracts: () => setState(() => _selectedTab = 1),
-            onOpenClients: () => setState(() => _selectedTab = 2),
+            onOpenContracts: () => setState(() => _selectedTab = 2),
+            onOpenClients: () => setState(() => _selectedTab = 3),
           );
         }
-        if (_selectedTab == 1) {
+        if (_selectedTab == 2) {
           return _AdvokatContractsRoleView(
             key: const ValueKey<String>('advokat-contracts'),
             profile: profile,
@@ -3821,13 +3845,16 @@ class _MainDashboardState extends State<MainDashboard>
 
       case UserRole.yordamchi:
         if (_selectedTab == 0) {
-          return const BoshSahifaPage(key: ValueKey<String>('yordamchi-home'));
+          return BoshSahifaPage(
+            key: const ValueKey<String>('yordamchi-home'),
+            onOpenProfil: () => setState(() => _selectedTab = 4),
+          );
         }
-        if (_selectedTab == 1) {
+        if (_selectedTab == 2) {
           return _AssistantTasksRoleView(
             key: const ValueKey<String>('yordamchi-tasks'),
             profile: profile,
-            onOpenClients: () => setState(() => _selectedTab = 2),
+            onOpenClients: () => setState(() => _selectedTab = 3),
           );
         }
         return _ClientsDirectoryRoleView(
@@ -4022,10 +4049,10 @@ class _MainDashboardState extends State<MainDashboard>
         final hasEdgeToEdgeHeader =
             ((profile.roleType == UserRole.oddiy ||
                     profile.roleType == UserRole.mijoz) &&
-                safeTab == 2) ||
+                safeTab == 3) ||
             (profile.roleType == UserRole.advokat &&
-                (safeTab == 1 || safeTab == 2)) ||
-            (profile.roleType == UserRole.yordamchi && safeTab == 2);
+                (safeTab == 2 || safeTab == 3)) ||
+            (profile.roleType == UserRole.yordamchi && safeTab == 3);
 
         return Scaffold(
           backgroundColor: _AdvokatPalette.mainBackground,
@@ -4044,14 +4071,20 @@ class _MainDashboardState extends State<MainDashboard>
               ),
             ],
           ),
-          bottomNavigationBar: _EnterpriseBottomNavBar(
-            selectedIndex: safeTab,
-            items: navItems,
-            onSelected: (index) {
-              setState(() => _selectedTab = index);
-              if (index == 1 || index == 2) {
-                YanUnreadChatTracker.instance.refresh();
-              }
+          bottomNavigationBar: ValueListenableBuilder<Map<String, int>>(
+            valueListenable: YanUnreadChatTracker.instance.unreadBySender,
+            builder: (context, _, __) {
+              return _EnterpriseBottomNavBar(
+                selectedIndex: safeTab,
+                items: navItems,
+                chatUnreadCount: YanUnreadChatTracker.instance.totalUnread,
+                onSelected: (index) {
+                  setState(() => _selectedTab = index);
+                  if (index == 1 || index == 2 || index == 3) {
+                    YanUnreadChatTracker.instance.refresh();
+                  }
+                },
+              );
             },
           ),
         );
@@ -4064,18 +4097,26 @@ class _EnterpriseNavItem {
   final IconData icon;
   final IconData activeIcon;
   final String label;
+  final bool isChatTab;
 
-  const _EnterpriseNavItem(this.icon, this.activeIcon, this.label);
+  const _EnterpriseNavItem(
+    this.icon,
+    this.activeIcon,
+    this.label, {
+    this.isChatTab = false,
+  });
 }
 
 class _EnterpriseBottomNavBar extends StatelessWidget {
   final int selectedIndex;
   final List<_EnterpriseNavItem> items;
+  final int chatUnreadCount;
   final ValueChanged<int> onSelected;
 
   const _EnterpriseBottomNavBar({
     required this.selectedIndex,
     required this.items,
+    this.chatUnreadCount = 0,
     required this.onSelected,
   });
 
@@ -4085,24 +4126,25 @@ class _EnterpriseBottomNavBar extends StatelessWidget {
       decoration: const BoxDecoration(
         color: _AdvokatPalette.cardBackground,
         border: Border(
-          top: BorderSide(color: _AdvokatPalette.divider, width: 1),
+          top: BorderSide(color: Color(0xFFE3EDF8), width: 1),
         ),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Color(0x0D142033),
-            blurRadius: 12,
-            offset: Offset(0, -2),
+            color: Color(0x0A102B50),
+            blurRadius: 14,
+            offset: Offset(0, -3),
           ),
         ],
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
           child: Row(
             children: List<Widget>.generate(items.length, (i) {
               final item = items[i];
               final isSelected = i == selectedIndex;
+              final badge = item.isChatTab ? chatUnreadCount : 0;
               return Expanded(
                 child: Material(
                   color: Colors.transparent,
@@ -4114,8 +4156,8 @@ class _EnterpriseBottomNavBar extends StatelessWidget {
                       curve: Curves.easeOutCubic,
                       margin: const EdgeInsets.symmetric(horizontal: 2),
                       padding: const EdgeInsets.symmetric(
-                        vertical: 7,
-                        horizontal: 4,
+                        vertical: 7.5,
+                        horizontal: 2,
                       ),
                       decoration: BoxDecoration(
                         color: isSelected
@@ -4126,26 +4168,67 @@ class _EnterpriseBottomNavBar extends StatelessWidget {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          Icon(
-                            isSelected ? item.activeIcon : item.icon,
-                            size: 20,
-                            color: isSelected
-                                ? Colors.white
-                                : _AdvokatPalette.secondaryText,
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: <Widget>[
+                              Icon(
+                                isSelected ? item.activeIcon : item.icon,
+                                size: 21,
+                                color: isSelected
+                                    ? Colors.white
+                                    : const Color(0xFF566B84),
+                              ),
+                              if (badge > 0)
+                                Positioned(
+                                  right: -9,
+                                  top: -5,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4.5,
+                                      vertical: 1,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 16,
+                                      minHeight: 16,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFD83D3D),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: isSelected
+                                            ? _AdvokatPalette.primaryBlue
+                                            : Colors.white,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      badge > 99 ? '99+' : '$badge',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w800,
+                                        height: 1.1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 3.5),
                           Text(
                             item.label,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 10.5,
+                              letterSpacing: -0.1,
                               fontWeight: isSelected
                                   ? FontWeight.w700
                                   : FontWeight.w600,
                               color: isSelected
                                   ? Colors.white
-                                  : _AdvokatPalette.secondaryText,
+                                  : const Color(0xFF566B84),
                             ),
                           ),
                         ],
@@ -24756,6 +24839,7 @@ Future<void> syncCurrentUserProfileToSupabase(UserProfileData p) async {
     }
 
     // 1. Store PRIVATE PII strictly in owner-only `user_private_profiles`
+    final extractedJshshir = extractNormalizedJshshir(p.passportOrPinfl);
     try {
       await Supabase.instance.client.from('user_private_profiles').upsert(
         <String, dynamic>{
@@ -24766,11 +24850,16 @@ Future<void> syncCurrentUserProfileToSupabase(UserProfileData p) async {
           'district': p.district.trim(),
           'street_address': p.streetAddress.trim(),
           'passport_or_pinfl': p.passportOrPinfl.trim(),
+          'jshshir': extractedJshshir,
           'birth_date': p.birthDate.trim(),
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         },
         onConflict: 'user_id',
       );
+    } on PostgrestException catch (e) {
+      if (e.code == '23505' || e.message.toLowerCase().contains('jshshir')) {
+        rethrow;
+      }
     } catch (_) {}
 
     // 2. Store PUBLIC professional fields in `public_advocate_directory` (for advocates)
@@ -27479,4 +27568,1163 @@ class _AdvocateLiveStatusBanner extends StatelessWidget {
       },
     );
   }
+}
+
+
+// ============================================================================
+// Neutral Role-Encoded Member Code & Strict 1-JShShIR-1-Profile Helpers
+// ============================================================================
+
+/// Formats a neutral, platform-independent, role-encoded member code:
+/// - Advocate -> ADV-XXXXXXXX
+/// - Assistant -> AST-XXXXXXXX
+/// - Client -> CLN-XXXXXXXX
+String formatNeutralMemberCode(String rawId, UserRole role) {
+  final prefix = switch (role) {
+    UserRole.advokat => 'ADV',
+    UserRole.yordamchi => 'AST',
+    UserRole.oddiy || UserRole.mijoz => 'CLN',
+  };
+  var cleaned = rawId.trim().toUpperCase();
+  if (cleaned.startsWith('YAN-')) {
+    cleaned = cleaned.substring(4);
+  } else if (cleaned.startsWith('ADV-') ||
+      cleaned.startsWith('CLN-') ||
+      cleaned.startsWith('AST-')) {
+    cleaned = cleaned.substring(4);
+  }
+  final alnum = cleaned.replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  final suffix = alnum.length >= 8
+      ? alnum.substring(0, 8)
+      : alnum.padRight(8, '0');
+  return '$prefix-$suffix';
+}
+
+/// Extracts a normalized 14-digit JShShIR (PINFL) from user input, or null.
+String? extractNormalizedJshshir(String rawInput) {
+  final compact = rawInput.replaceAll(RegExp(r'[\s\-/]+'), '');
+  final m = RegExp(r'([0-9]{14})').firstMatch(compact);
+  return m?.group(1);
+}
+
+const String kDuplicateJshshirErrorUz =
+    'Ushbu JSHSHIR boshqa profilga biriktirilgan. Har bir foydalanuvchi faqat bitta profil ochishi mumkin.';
+
+/// Checks via Supabase RPC `check_jshshir_available` whether a 14-digit JShShIR
+/// is available for the current user (1 person = 1 profile for clients & advocates).
+Future<bool> checkJshshirAvailableInSupabase(String rawInput) async {
+  final pinfl = extractNormalizedJshshir(rawInput);
+  if (pinfl == null) return true;
+  try {
+    final res = await Supabase.instance.client.rpc(
+      'check_jshshir_available',
+      params: <String, dynamic>{'p_raw_input': pinfl},
+    );
+    if (res is bool) return res;
+    if (res is String) return res.toLowerCase() != 'false';
+    return true;
+  } catch (e) {
+    debugPrint('check_jshshir_available warning: $e');
+    return true;
+  }
+}
+
+/// Strict profile sync that returns an Uzbek error message if JShShIR violates
+/// the 1-person-1-profile uniqueness constraint, or null on success.
+Future<String?> syncCurrentUserProfileStrict(UserProfileData p) async {
+  final pinfl = extractNormalizedJshshir(p.passportOrPinfl);
+  if (pinfl != null) {
+    final available = await checkJshshirAvailableInSupabase(pinfl);
+    if (!available) {
+      return kDuplicateJshshirErrorUz;
+    }
+  }
+  try {
+    await syncCurrentUserProfileToSupabase(p);
+    return null;
+  } on PostgrestException catch (e) {
+    if (e.code == '23505' || e.message.toLowerCase().contains('jshshir')) {
+      return kDuplicateJshshirErrorUz;
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// ============================================================================
+// Chatlarim Tab — Unified Recent Conversations Inbox (Newest Activity First)
+// ============================================================================
+
+class _ChatConversationThread {
+  final String peerId;
+  final String peerName;
+  final String peerRoleLabel;
+  final bool isPeerAdvocate;
+  final String lastMessagePreview;
+  final DateTime lastMessageAt;
+  final bool isLastFromMe;
+  final String avatarBase64;
+  final bool isOnline;
+  final LawyerDirectoryProfile? directoryProfile;
+
+  const _ChatConversationThread({
+    required this.peerId,
+    required this.peerName,
+    required this.peerRoleLabel,
+    required this.isPeerAdvocate,
+    required this.lastMessagePreview,
+    required this.lastMessageAt,
+    required this.isLastFromMe,
+    required this.avatarBase64,
+    required this.isOnline,
+    this.directoryProfile,
+  });
+}
+
+class _ChatlarimTabView extends StatefulWidget {
+  final UserProfileData profile;
+  final VoidCallback? onOpenDirectory;
+
+  const _ChatlarimTabView({
+    super.key,
+    required this.profile,
+    this.onOpenDirectory,
+  });
+
+  @override
+  State<_ChatlarimTabView> createState() => _ChatlarimTabViewState();
+}
+
+class _ChatlarimTabViewState extends State<_ChatlarimTabView> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  List<_ChatConversationThread> _threads = <_ChatConversationThread>[];
+  bool _loading = true;
+  String _searchQuery = '';
+  RealtimeChannel? _inboxChannel;
+  Timer? _refreshDebounce;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadThreads();
+    _subscribeRealtime();
+    YanUnreadChatTracker.instance.unreadBySender.addListener(_onUnreadChanged);
+  }
+
+  @override
+  void dispose() {
+    YanUnreadChatTracker.instance.unreadBySender.removeListener(_onUnreadChanged);
+    _refreshDebounce?.cancel();
+    if (_inboxChannel != null) {
+      try {
+        Supabase.instance.client.removeChannel(_inboxChannel!);
+      } catch (_) {}
+      _inboxChannel = null;
+    }
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onUnreadChanged() {
+    _scheduleReload();
+  }
+
+  void _scheduleReload() {
+    _refreshDebounce?.cancel();
+    _refreshDebounce = Timer(const Duration(milliseconds: 280), () {
+      if (mounted) _loadThreads(silent: true);
+    });
+  }
+
+  void _subscribeRealtime() {
+    final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
+    if (uid.isEmpty) return;
+    try {
+      _inboxChannel = Supabase.instance.client
+          .channel('chatlarim_tab_$uid')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.insert,
+            schema: 'public',
+            table: 'chat_messages',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'receiver_id',
+              value: uid,
+            ),
+            callback: (_) => _scheduleReload(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.insert,
+            schema: 'public',
+            table: 'chat_messages',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'sender_id',
+              value: uid,
+            ),
+            callback: (_) => _scheduleReload(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.update,
+            schema: 'public',
+            table: 'chat_messages',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'receiver_id',
+              value: uid,
+            ),
+            callback: (_) => _scheduleReload(),
+          )
+          .subscribe();
+    } catch (e) {
+      debugPrint('Chatlarim realtime subscribe warning: $e');
+    }
+  }
+
+  String _previewForMessage(Map<String, dynamic> row) {
+    final mediaType = (row['media_type']?.toString() ?? 'text').toLowerCase().trim();
+    if (mediaType == 'image' || mediaType == 'photo') return 'Rasm yuborildi';
+    if (mediaType == 'audio' || mediaType == 'voice') return 'Ovozli xabar';
+    if (mediaType == 'video') return 'Video xabar';
+    if (mediaType == 'file' || mediaType == 'document' || mediaType == 'pdf') {
+      return 'Hujjat yuborildi';
+    }
+    if (mediaType.contains('call')) return 'Qo‘ng‘iroq';
+
+    final raw = (row['encrypted_content']?.toString() ?? '').trim();
+    if (raw.isEmpty) return 'Xabar';
+    if (raw.startsWith('e2ee:') ||
+        raw.startsWith('E2EE:') ||
+        raw.startsWith('v2:') ||
+        raw.startsWith('{') ||
+        (raw.length > 48 && !raw.contains(' '))) {
+      return 'Shifrlangan xabar';
+    }
+    return raw.replaceAll('\n', ' ');
+  }
+
+  String _formatChatTime(DateTime dt) {
+    final local = dt.toLocal();
+    final now = DateTime.now();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    if (local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day) {
+      return '$hh:$mm';
+    }
+    final yesterday = DateTime(now.year, now.month, now.day)
+        .subtract(const Duration(days: 1));
+    if (local.year == yesterday.year &&
+        local.month == yesterday.month &&
+        local.day == yesterday.day) {
+      return 'Kecha';
+    }
+    final dd = local.day.toString().padLeft(2, '0');
+    final mo = local.month.toString().padLeft(2, '0');
+    return '$dd.$mo';
+  }
+
+  Future<void> _loadThreads({bool silent = false}) async {
+    if (!silent && mounted) {
+      setState(() => _loading = true);
+    }
+    final myId = Supabase.instance.client.auth.currentUser?.id ?? '';
+    if (myId.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _threads = <_ChatConversationThread>[];
+          _loading = false;
+        });
+      }
+      return;
+    }
+
+    try {
+      final rows = await Supabase.instance.client
+          .from('chat_messages')
+          .select(
+            'id, sender_id, receiver_id, sender_name, encrypted_content, media_type, is_seen, sent_at',
+          )
+          .or('sender_id.eq.$myId,receiver_id.eq.$myId')
+          .order('sent_at', ascending: false)
+          .limit(500);
+
+      // Keep ONLY the newest message per peer so list is ordered strictly by latest activity
+      final latestByPeer = <String, Map<String, dynamic>>{};
+      final peerRawIds = <String, String>{};
+      final peerSenderNames = <String, String>{};
+
+      for (final raw in (rows as List<dynamic>)) {
+        if (raw is! Map) continue;
+        final row = Map<String, dynamic>.from(raw);
+        final senderId = (row['sender_id']?.toString() ?? '').trim();
+        final receiverId = (row['receiver_id']?.toString() ?? '').trim();
+        if (senderId.isEmpty || receiverId.isEmpty) continue;
+
+        final isFromMe =
+            YanRoleDataCatalog.isSameParticipant(senderId, myId);
+        final peerRaw = isFromMe ? receiverId : senderId;
+        final peerKey = _YanE2eeCryptoEngine.normalizeParticipantId(peerRaw);
+        if (peerKey.isEmpty) continue;
+
+        if (!isFromMe) {
+          final sName = (row['sender_name']?.toString() ?? '').trim();
+          if (sName.isNotEmpty && !peerSenderNames.containsKey(peerKey)) {
+            peerSenderNames[peerKey] = sName;
+          }
+        }
+
+        if (!latestByPeer.containsKey(peerKey)) {
+          latestByPeer[peerKey] = row;
+          peerRawIds[peerKey] = peerRaw;
+        }
+      }
+
+      // Build lookup maps from already-loaded directory, contracts, consultations
+      final knownLawyers = <String, LawyerDirectoryProfile>{};
+      for (final l in YanRoleDataCatalog.registeredLawyers.value) {
+        knownLawyers[_YanE2eeCryptoEngine.normalizeParticipantId(l.id)] = l;
+      }
+
+      final missingIds = <String>[];
+      for (final entry in peerRawIds.entries) {
+        if (!knownLawyers.containsKey(entry.key)) {
+          missingIds.add(entry.value);
+        }
+      }
+
+      final fetchedProfiles = <String, Map<String, dynamic>>{};
+      if (missingIds.isNotEmpty) {
+        try {
+          final profRows = await Supabase.instance.client
+              .from('profiles')
+              .select('id, full_name, role, public_key')
+              .inFilter('id', missingIds);
+          for (final pr in (profRows as List<dynamic>)) {
+            if (pr is Map) {
+              final m = Map<String, dynamic>.from(pr);
+              final pid = _YanE2eeCryptoEngine.normalizeParticipantId(
+                m['id']?.toString() ?? '',
+              );
+              if (pid.isNotEmpty) fetchedProfiles[pid] = m;
+            }
+          }
+        } catch (_) {}
+      }
+
+      final result = <_ChatConversationThread>[];
+      for (final entry in latestByPeer.entries) {
+        final peerKey = entry.key;
+        final row = entry.value;
+        final peerRaw = peerRawIds[peerKey] ?? peerKey;
+        final senderId = (row['sender_id']?.toString() ?? '').trim();
+        final isFromMe = YanRoleDataCatalog.isSameParticipant(senderId, myId);
+        final sentAt =
+            DateTime.tryParse(row['sent_at']?.toString() ?? '') ??
+            DateTime.now();
+
+        final lawyer = knownLawyers[peerKey];
+        final prof = fetchedProfiles[peerKey];
+        final roleStr = (prof?['role']?.toString() ?? '').toLowerCase();
+        final isAdv = lawyer != null ||
+            roleStr == 'advokat' ||
+            roleStr == 'advocate' ||
+            roleStr == 'lawyer';
+
+        String displayName = lawyer?.fullName.trim() ?? '';
+        if (displayName.isEmpty) {
+          displayName = (prof?['full_name']?.toString() ?? '').trim();
+        }
+        if (displayName.isEmpty) {
+          displayName = peerSenderNames[peerKey] ?? '';
+        }
+        if (displayName.isEmpty) {
+          for (final link in ContractLinkRepository.instance.links.value) {
+            if (YanRoleDataCatalog.isSameParticipant(link.clientId, peerRaw) &&
+                link.clientName.trim().isNotEmpty) {
+              displayName = link.clientName.trim();
+              break;
+            }
+            if (YanRoleDataCatalog.isSameParticipant(link.advocateId, peerRaw) &&
+                link.advocateName.trim().isNotEmpty) {
+              displayName = link.advocateName.trim();
+              break;
+            }
+          }
+        }
+        if (displayName.isEmpty) {
+          displayName = isAdv ? 'Advokat' : 'Mijoz';
+        }
+
+        String avatarB64 = lawyer?.avatarBase64 ?? '';
+        if (avatarB64.isEmpty && prof != null) {
+          final env = _YanE2eeCryptoEngine.decodeProfileEnvelope(
+            prof['public_key']?.toString(),
+          );
+          final ap = env['advocate_profile'];
+          if (ap is Map) {
+            avatarB64 = (ap['avatar_base64']?.toString() ?? '').trim();
+          }
+        }
+
+        final dirProfile = lawyer ??
+            LawyerDirectoryProfile(
+              id: peerRaw,
+              fullName: displayName,
+              title: isAdv ? 'Rasmiy Advokat' : 'Mijoz',
+              region: 'O‘zbekiston',
+              specialization: isAdv ? 'Yuridik yordam' : 'Mijoz',
+              experienceYears: 0,
+              rating: 5.0,
+              feedbackCount: 0,
+              wonCasesCount: 0,
+              consultationPriceUzs: 0,
+              contractMonthlyNote: '',
+              licenseNumber: isAdv ? 'Tasdiqlangan' : '',
+              phone: '',
+              assistantName: '-',
+              assistantRole: '',
+              assistantPhone: '',
+              bio: '',
+              feedbacks: const <LawyerFeedbackItem>[],
+              isOnline: false,
+              avatarBase64: avatarB64,
+            );
+
+        result.add(
+          _ChatConversationThread(
+            peerId: peerRaw,
+            peerName: displayName,
+            peerRoleLabel: isAdv ? 'Advokat' : 'Mijoz',
+            isPeerAdvocate: isAdv,
+            lastMessagePreview: _previewForMessage(row),
+            lastMessageAt: sentAt,
+            isLastFromMe: isFromMe,
+            avatarBase64: avatarB64,
+            isOnline: lawyer?.isOnline ?? false,
+            directoryProfile: dirProfile,
+          ),
+        );
+      }
+
+      // Strictly sort newest activity first
+      result.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+
+      if (mounted) {
+        setState(() {
+          _threads = result;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Chatlarim load warning: $e');
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _openThread(_ChatConversationThread t) async {
+    final target = t.directoryProfile ??
+        LawyerDirectoryProfile(
+          id: t.peerId,
+          fullName: t.peerName,
+          title: t.isPeerAdvocate ? 'Rasmiy Advokat' : 'Mijoz',
+          region: 'O‘zbekiston',
+          specialization: t.peerRoleLabel,
+          experienceYears: 0,
+          rating: 5.0,
+          feedbackCount: 0,
+          wonCasesCount: 0,
+          consultationPriceUzs: 0,
+          contractMonthlyNote: '',
+          licenseNumber: t.isPeerAdvocate ? 'Tasdiqlangan' : '',
+          phone: '',
+          assistantName: '-',
+          assistantRole: '',
+          assistantPhone: '',
+          bio: '',
+          feedbacks: const <LawyerFeedbackItem>[],
+          isOnline: t.isOnline,
+          avatarBase64: t.avatarBase64,
+        );
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AdvocateClientChatPage(
+          lawyer: target,
+          profile: widget.profile,
+        ),
+      ),
+    );
+    YanUnreadChatTracker.instance.refresh();
+    _loadThreads(silent: true);
+  }
+
+  bool _usesLegalOrgAvatar(_ChatConversationThread t) {
+    final lowerName = t.peerName.toLowerCase();
+    final lowerRole = t.peerRoleLabel.toLowerCase();
+    if (lowerName.contains('advokat') ||
+        lowerName.contains('firma') ||
+        lowerName.contains('byuro') ||
+        lowerName.contains('hay\'at') ||
+        lowerName.contains('hay‘at') ||
+        lowerName.contains('markaz') ||
+        lowerRole.contains('firma') ||
+        lowerRole.contains('byuro')) {
+      return true;
+    }
+    return t.isPeerAdvocate;
+  }
+
+  IconData? _previewPrefixIcon(String preview) {
+    final lower = preview.toLowerCase();
+    if (lower.contains('qo‘ng‘iroq') ||
+        lower.contains('qo\'ng\'iroq') ||
+        lower.contains('call')) {
+      return Icons.call_outlined;
+    }
+    if (lower.contains('shifrlangan')) {
+      return Icons.lock_outline_rounded;
+    }
+    if (lower.contains('rasm') || lower.contains('foto')) {
+      return Icons.image_outlined;
+    }
+    if (lower.contains('hujjat') ||
+        lower.contains('fayl') ||
+        lower.contains('pdf')) {
+      return Icons.description_outlined;
+    }
+    if (lower.contains('ovozli') || lower.contains('audio')) {
+      return Icons.mic_none_rounded;
+    }
+    return null;
+  }
+
+  Widget _buildConversationAvatar(
+    _ChatConversationThread t,
+    Uint8List? avatarBytes,
+    String initials,
+  ) {
+    final showLegalIcon = avatarBytes == null && _usesLegalOrgAvatar(t);
+    return Stack(
+      children: <Widget>[
+        Container(
+          width: 50,
+          height: 50,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0xFFEBF4FD),
+            border: Border.all(
+              color: avatarBytes != null
+                  ? const Color(0xFFDCE8F7)
+                  : const Color(0xFFD5E6F9),
+              width: 1.2,
+            ),
+          ),
+          child: ClipOval(
+            child: avatarBytes != null
+                ? Image.memory(
+                    avatarBytes,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                  )
+                : Center(
+                    child: showLegalIcon
+                        ? const Icon(
+                            Icons.balance_rounded,
+                            color: Color(0xFF147DD1),
+                            size: 24,
+                          )
+                        : Text(
+                            initials.isEmpty ? 'U' : initials,
+                            style: const TextStyle(
+                              color: Color(0xFF147DD1),
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                  ),
+          ),
+        ),
+        if (t.isOnline)
+          Positioned(
+            right: 1,
+            bottom: 1,
+            child: Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: const Color(0xFF16834B),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white,
+                  width: 2,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _searchQuery.trim().toLowerCase();
+    final visible = q.isEmpty
+        ? _threads
+        : _threads
+            .where(
+              (t) =>
+                  t.peerName.toLowerCase().contains(q) ||
+                  t.lastMessagePreview.toLowerCase().contains(q),
+            )
+            .toList(growable: false);
+
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color(0xFFF3F8FF),
+            Color(0xFFFAFCFF),
+            Colors.white,
+          ],
+          stops: <double>[0.0, 0.28, 0.65],
+        ),
+      ),
+      child: Stack(
+        children: <Widget>[
+          Positioned(
+            top: 0,
+            right: 0,
+            left: 0,
+            height: 128,
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _ChatHeaderAccentPainter(),
+              ),
+            ),
+          ),
+          Column(
+            children: <Widget>[
+              // Header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'Chatlarim',
+                            style: TextStyle(
+                              color: Color(0xFF102B50),
+                              fontSize: 22.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                              height: 1.15,
+                            ),
+                          ),
+                          SizedBox(height: 3),
+                          Text(
+                            'Eng so‘nggi xabarlar yuqorida ko‘rsatiladi',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Color(0xFF6B7B93),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 6.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEEF6FF),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: const Color(0xFFCFE2F8),
+                          width: 1,
+                        ),
+                        boxShadow: const <BoxShadow>[
+                          BoxShadow(
+                            color: Color(0x0D147DD1),
+                            blurRadius: 8,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          const Icon(
+                            CupertinoIcons.chat_bubble_text,
+                            size: 13.5,
+                            color: Color(0xFF147DD1),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '${_threads.length} ta suhbat',
+                            style: const TextStyle(
+                              color: Color(0xFF147DD1),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Search bar
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                child: Container(
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(23),
+                    border: Border.all(
+                      color: const Color(0xFFDCE8F7),
+                      width: 1,
+                    ),
+                    boxShadow: const <BoxShadow>[
+                      BoxShadow(
+                        color: Color(0x0A102B50),
+                        blurRadius: 10,
+                        offset: Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: TextField(
+                    controller: _searchCtrl,
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                    textAlignVertical: TextAlignVertical.center,
+                    style: const TextStyle(
+                      color: Color(0xFF102B50),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Advokat yoki suhbatni izlash...',
+                      hintStyle: const TextStyle(
+                        color: Color(0xFF8A9AB0),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w400,
+                      ),
+                      prefixIcon: const Padding(
+                        padding: EdgeInsets.only(left: 14, right: 8),
+                        child: Icon(
+                          CupertinoIcons.search,
+                          size: 18.5,
+                          color: Color(0xFF425A78),
+                        ),
+                      ),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: 40,
+                        minHeight: 46,
+                      ),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              splashRadius: 18,
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: Color(0xFF7A8DA6),
+                              ),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                            )
+                          : null,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Conversation list
+              Expanded(
+                child: RefreshIndicator(
+                  color: const Color(0xFF147DD1),
+                  onRefresh: () async {
+                    await YanUnreadChatTracker.instance.refresh();
+                    await _loadThreads(silent: true);
+                  },
+                  child: _loading
+                      ? const Center(
+                          child: CircularProgressIndicator(
+                            color: Color(0xFF147DD1),
+                            strokeWidth: 2.4,
+                          ),
+                        )
+                      : visible.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(28, 56, 28, 28),
+                              children: <Widget>[
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Container(
+                                      width: 68,
+                                      height: 68,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: const Color(0xFFEAF3FC),
+                                        border: Border.all(
+                                          color: const Color(0xFFD5E6F9),
+                                          width: 1.2,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        _searchQuery.isNotEmpty
+                                            ? CupertinoIcons.search
+                                            : CupertinoIcons.chat_bubble_2,
+                                        color: const Color(0xFF147DD1),
+                                        size: 30,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      _searchQuery.isNotEmpty
+                                          ? 'Suhbat topilmadi'
+                                          : 'Hozircha suhbatlar mavjud emas',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Color(0xFF102B50),
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.2,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      _searchQuery.isNotEmpty
+                                          ? 'Boshqa kalit so‘z bilan qidirib ko‘ring.'
+                                          : 'Advokat bilan bog‘lanish orqali yangi suhbat boshlashingiz mumkin.',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Color(0xFF6B7B93),
+                                        fontSize: 13,
+                                        height: 1.45,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            )
+                          : ValueListenableBuilder<Map<String, int>>(
+                              valueListenable:
+                                  YanUnreadChatTracker.instance.unreadBySender,
+                              builder: (context, _, __) {
+                                return ListView.separated(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    2,
+                                    20,
+                                    24,
+                                  ),
+                                  itemCount: visible.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(height: 11),
+                                  itemBuilder: (context, index) {
+                                    final t = visible[index];
+                                    final unread = YanUnreadChatTracker.instance
+                                        .countForSender(t.peerId);
+                                    final hasUnread = unread > 0;
+                                    Uint8List? avatarBytes;
+                                    if (t.avatarBase64.isNotEmpty) {
+                                      try {
+                                        avatarBytes =
+                                            base64Decode(t.avatarBase64);
+                                      } catch (_) {}
+                                    }
+                                    final initials = t.peerName
+                                        .trim()
+                                        .split(RegExp(r'\s+'))
+                                        .where((w) => w.isNotEmpty)
+                                        .take(2)
+                                        .map((w) => w[0].toUpperCase())
+                                        .join();
+                                    final previewText = t.isLastFromMe
+                                        ? 'Siz: ${t.lastMessagePreview}'
+                                        : t.lastMessagePreview;
+                                    final previewIcon = _previewPrefixIcon(
+                                      t.lastMessagePreview,
+                                    );
+
+                                    return Container(
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(
+                                          color: hasUnread
+                                              ? const Color(0xFFBBD7F6)
+                                              : const Color(0xFFE1ECF8),
+                                          width: 1,
+                                        ),
+                                        boxShadow: const <BoxShadow>[
+                                          BoxShadow(
+                                            color: Color(0x0B102B50),
+                                            blurRadius: 14,
+                                            offset: Offset(0, 4),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Material(
+                                        color: Colors.transparent,
+                                        borderRadius: BorderRadius.circular(18),
+                                        child: InkWell(
+                                          onTap: () => _openThread(t),
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 13,
+                                            ),
+                                            child: Row(
+                                              children: <Widget>[
+                                                _buildConversationAvatar(
+                                                  t,
+                                                  avatarBytes,
+                                                  initials,
+                                                ),
+                                                const SizedBox(width: 13),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: <Widget>[
+                                                      Row(
+                                                        children: <Widget>[
+                                                          Expanded(
+                                                            child: Row(
+                                                              children: <Widget>[
+                                                                Flexible(
+                                                                  child: Text(
+                                                                    t.peerName,
+                                                                    maxLines: 1,
+                                                                    overflow:
+                                                                        TextOverflow
+                                                                            .ellipsis,
+                                                                    style:
+                                                                        TextStyle(
+                                                                      color: const Color(
+                                                                        0xFF102B50,
+                                                                      ),
+                                                                      fontSize:
+                                                                          15,
+                                                                      letterSpacing:
+                                                                          -0.15,
+                                                                      fontWeight: hasUnread
+                                                                          ? FontWeight
+                                                                              .w700
+                                                                          : FontWeight
+                                                                              .w600,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                                if (t.isPeerAdvocate) ...<Widget>[
+                                                                  const SizedBox(
+                                                                    width: 5,
+                                                                  ),
+                                                                  const Icon(
+                                                                    Icons
+                                                                        .verified_rounded,
+                                                                    size: 16,
+                                                                    color: Color(
+                                                                      0xFF147DD1,
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ],
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 10,
+                                                          ),
+                                                          Text(
+                                                            _formatChatTime(
+                                                              t.lastMessageAt,
+                                                            ),
+                                                            style: TextStyle(
+                                                              color: hasUnread
+                                                                  ? const Color(
+                                                                      0xFF147DD1,
+                                                                    )
+                                                                  : const Color(
+                                                                      0xFF8395AC,
+                                                                    ),
+                                                              fontSize: 12,
+                                                              fontWeight: hasUnread
+                                                                  ? FontWeight
+                                                                      .w700
+                                                                  : FontWeight
+                                                                      .w500,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      const SizedBox(height: 5),
+                                                      Row(
+                                                        children: <Widget>[
+                                                          if (previewIcon !=
+                                                              null) ...<Widget>[
+                                                            Icon(
+                                                              previewIcon,
+                                                              size: 14,
+                                                              color: hasUnread
+                                                                  ? const Color(
+                                                                      0xFF425A78,
+                                                                    )
+                                                                  : const Color(
+                                                                      0xFF7A8DA6,
+                                                                    ),
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 5,
+                                                            ),
+                                                          ],
+                                                          Expanded(
+                                                            child: Text(
+                                                              previewText,
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style: TextStyle(
+                                                                color: hasUnread
+                                                                    ? const Color(
+                                                                        0xFF102B50,
+                                                                      )
+                                                                    : const Color(
+                                                                        0xFF66778F,
+                                                                      ),
+                                                                fontSize: 13,
+                                                                fontWeight: hasUnread
+                                                                    ? FontWeight
+                                                                        .w600
+                                                                    : FontWeight
+                                                                        .w400,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          if (hasUnread) ...<Widget>[
+                                                            const SizedBox(
+                                                              width: 10,
+                                                            ),
+                                                            Container(
+                                                              constraints:
+                                                                  const BoxConstraints(
+                                                                minWidth: 21,
+                                                                minHeight: 21,
+                                                              ),
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .symmetric(
+                                                                horizontal: 6,
+                                                                vertical: 2,
+                                                              ),
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: const Color(
+                                                                  0xFF147DD1,
+                                                                ),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                  11,
+                                                                ),
+                                                              ),
+                                                              alignment:
+                                                                  Alignment
+                                                                      .center,
+                                                              child: Text(
+                                                                unread > 99
+                                                                    ? '99+'
+                                                                    : '$unread',
+                                                                style:
+                                                                    const TextStyle(
+                                                                  color: Colors
+                                                                      .white,
+                                                                  fontSize: 11,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  height: 1.1,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ],
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                );
+                              },
+                            ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChatHeaderAccentPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFFDCEBFB).withValues(alpha: 0.55)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 18
+      ..strokeCap = StrokeCap.round;
+
+    final path = Path()
+      ..moveTo(size.width * 0.52, size.height * 0.14)
+      ..quadraticBezierTo(
+        size.width * 0.82,
+        size.height * 0.04,
+        size.width * 1.06,
+        size.height * 0.34,
+      );
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

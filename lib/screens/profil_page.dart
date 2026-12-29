@@ -575,11 +575,12 @@ class _ProfilPageState extends State<ProfilPage> {
                             child: LiquidActionButton(
                               label: 'Saqlash',
                               icon: CupertinoIcons.checkmark_alt,
-                              onPressed: () {
+                              onPressed: () async {
                                 if (isAdvocate && _countWords(bioCtrl.text) > 100) {
                                   setModalState(() {});
                                   return;
                                 }
+                                final rawPinfl = pinflCtrl.text.trim();
                                 final parsedExp =
                                     int.tryParse(expCtrl.text.trim()) ?? 0;
                                 final updated = profile.copyWith(
@@ -589,7 +590,7 @@ class _ProfilPageState extends State<ProfilPage> {
                                   region: selectedRegion,
                                   district: districtCtrl.text.trim(),
                                   streetAddress: streetCtrl.text.trim(),
-                                  passportOrPinfl: pinflCtrl.text.trim(),
+                                  passportOrPinfl: rawPinfl,
                                   birthDate: selectedBirthDate,
                                   lawyerSpecialization: isAdvocate
                                       ? selectedSpecs.join(', ')
@@ -604,9 +605,38 @@ class _ProfilPageState extends State<ProfilPage> {
                                       ? bioCtrl.text.trim()
                                       : profile.lawyerBio,
                                 );
+
+                                // Enforce strict 1-person = 1-profile rule on JShShIR
+                                final dupErr =
+                                    await syncCurrentUserProfileStrict(updated);
+                                if (dupErr != null) {
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        behavior: SnackBarBehavior.floating,
+                                        backgroundColor: const Color(0xFFD83D3D),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                        ),
+                                        content: Text(
+                                          dupErr,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        duration: const Duration(seconds: 4),
+                                      ),
+                                    );
+                                  }
+                                  return;
+                                }
+
                                 userProfile.value = updated;
-                                syncCurrentUserProfileToSupabase(updated);
-                                Navigator.pop(sheetContext);
+                                if (sheetContext.mounted) {
+                                  Navigator.pop(sheetContext);
+                                }
                                 if (mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
@@ -1303,9 +1333,10 @@ class _YanPassportIdCard extends StatelessWidget {
         ? nameParts.sublist(1).join(' ').toUpperCase()
         : '';
 
-    final shortId = profile.clientId.trim().isNotEmpty
-        ? profile.clientId.trim()
-        : 'YAN-2026';
+    final shortId = formatNeutralMemberCode(
+      profile.clientId,
+      profile.roleType,
+    );
     final memberDate = _formatMemberSinceDate();
     final licenseText = profile.lawyerLicenseNumber.trim().isNotEmpty
         ? profile.lawyerLicenseNumber.trim()
@@ -1389,7 +1420,7 @@ class _YanPassportIdCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 9),
                           Text(
-                            'YAN360ID',
+                            'SHAXSIY ID',
                             style: TextStyle(
                               color: titleColor,
                               fontSize: 17.5,
@@ -1596,7 +1627,7 @@ class _YanPassportIdCard extends StatelessWidget {
                                 const SizedBox(height: 7),
                                 GestureDetector(
                                   onTap: () =>
-                                      onCopyField('YAN360ID', shortId),
+                                      onCopyField('Shaxsiy ID', shortId),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: <Widget>[

@@ -486,50 +486,6 @@ class _ConsultationBookingPageState extends State<ConsultationBookingPage> {
                         ),
                       );
                     }),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: _lightBlue.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: _borderSubtle),
-                      ),
-                      child: const Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Icon(
-                            Icons.info_outline_rounded,
-                            size: 19,
-                            color: _primaryBlue,
-                          ),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(
-                                  'Advokat tanlashda yordam kerakmi?',
-                                  style: TextStyle(
-                                    color: _darkNavy,
-                                    fontSize: 13.2,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                SizedBox(height: 3),
-                                Text(
-                                  'Mutaxassislik, viloyat yoki reyting bo‘yicha qidirib, o‘zingizga mos advokatni tanlang.',
-                                  style: TextStyle(
-                                    color: _mutedSlate,
-                                    fontSize: 12.2,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                 ),
         ),

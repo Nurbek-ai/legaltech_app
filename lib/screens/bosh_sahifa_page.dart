@@ -17,9 +17,11 @@ class BoshSahifaPage extends StatefulWidget {
   const BoshSahifaPage({
     super.key,
     this.onOpenAdvokatxona,
+    this.onOpenProfil,
   });
 
   final VoidCallback? onOpenAdvokatxona;
+  final VoidCallback? onOpenProfil;
 
   @override
   State<BoshSahifaPage> createState() => _BoshSahifaPageState();
@@ -728,15 +730,15 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
         children: <Widget>[
           // Fixed top section (does NOT scroll)
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
             child: _buildBrandHeader(),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
             child: _buildMiniProfileCard(),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
             child: _buildSectionHeading(visibleServices.length),
           ),
           Padding(
@@ -787,25 +789,33 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
 
   Widget _buildBrandHeader() {
     return SizedBox(
-      height: 82,
+      height: 56,
       child: Stack(
         clipBehavior: Clip.none,
         children: <Widget>[
-          // Subtle light-blue ribbon wave along the swallow flight line
-          Positioned.fill(
+          // Subtle, scaled-down swallow accent tucked naturally behind the right side
+          Positioned(
+            right: 50,
+            top: 8,
+            width: 48,
+            height: 36,
             child: IgnorePointer(
-              child: CustomPaint(
-                painter: _SwallowRibbonPainter(),
+              child: Opacity(
+                opacity: 0.28,
+                child: _ResilientAssetImage(
+                  candidates: _swallowCandidates,
+                  fit: BoxFit.contain,
+                  fallback: const SizedBox.shrink(),
+                ),
               ),
             ),
           ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: <Widget>[
-              // Standalone unboxed firm shield logo at FULL native quality
               SizedBox(
-                width: 58,
-                height: 62,
+                width: 44,
+                height: 44,
                 child: Image.asset(
                   'assets/logo.png',
                   fit: BoxFit.contain,
@@ -813,18 +823,18 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
                   isAntiAlias: true,
                   errorBuilder: (_, __, ___) => const Icon(
                     CupertinoIcons.shield_lefthalf_fill,
-                    size: 48,
+                    size: 38,
                     color: YanColors.primaryBlue,
                   ),
                 ),
               ),
               const SizedBox(width: 10),
               Container(
-                width: 1.2,
-                height: 40,
+                width: 1.0,
+                height: 30,
                 color: YanColors.border,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 11),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -837,9 +847,9 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
                             text: 'YAN',
                             style: TextStyle(
                               color: YanColors.primaryNavy,
-                              fontSize: 25,
+                              fontSize: 22,
                               fontWeight: FontWeight.w900,
-                              letterSpacing: 0.4,
+                              letterSpacing: 0.3,
                               height: 1.05,
                             ),
                           ),
@@ -847,45 +857,48 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
                             text: '360',
                             style: TextStyle(
                               color: YanColors.primaryBlue,
-                              fontSize: 25,
+                              fontSize: 22,
                               fontWeight: FontWeight.w900,
-                              letterSpacing: 0.4,
+                              letterSpacing: 0.3,
                               height: 1.05,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     const Text(
                       'Yuridik xizmatlar platformasi',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: YanColors.mutedText,
-                        fontSize: 11.8,
+                        fontSize: 11.4,
                         fontWeight: FontWeight.w500,
+                        letterSpacing: -0.1,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 84),
-              // Selective Liquid Glass Notification Bell Button
+              const SizedBox(width: 12),
               GestureDetector(
                 onTap: _showNotificationsSheet,
                 child: Container(
-                  width: 44,
-                  height: 44,
+                  width: 42,
+                  height: 42,
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.90),
+                    color: Colors.white,
                     shape: BoxShape.circle,
-                    border: Border.all(color: YanColors.border, width: 1.2),
+                    border: Border.all(
+                      color: const Color(0xFFDCE8F7),
+                      width: 1.1,
+                    ),
                     boxShadow: <BoxShadow>[
                       BoxShadow(
-                        color: YanColors.primaryNavy.withValues(alpha: 0.07),
-                        blurRadius: 14,
-                        offset: const Offset(0, 4),
+                        color: YanColors.primaryNavy.withValues(alpha: 0.06),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
                       ),
                     ],
                   ),
@@ -895,17 +908,18 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
                       const Icon(
                         CupertinoIcons.bell,
                         color: YanColors.primaryNavy,
-                        size: 20,
+                        size: 19.5,
                       ),
                       Positioned(
-                        top: 10,
+                        top: 9.5,
                         right: 10,
                         child: Container(
                           width: 7.5,
                           height: 7.5,
-                          decoration: const BoxDecoration(
-                            color: YanColors.cyanAccent,
+                          decoration: BoxDecoration(
+                            color: YanColors.primaryBlue,
                             shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 1.2),
                           ),
                         ),
                       ),
@@ -914,20 +928,6 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
                 ),
               ),
             ],
-          ),
-          // Soaring swallow at FULL native resolution (no cacheWidth downscaling)
-          Positioned(
-            right: 48,
-            top: -4,
-            width: 112,
-            height: 82,
-            child: IgnorePointer(
-              child: _ResilientAssetImage(
-                candidates: _swallowCandidates,
-                fit: BoxFit.contain,
-                fallback: const SizedBox.shrink(),
-              ),
-            ),
           ),
         ],
       ),
@@ -949,7 +949,7 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
                   onProfileTap: () => _showStatsDetailModal(
                     title: '${profile.displayName} — Huquqiy profil',
                     subtitle:
-                        'ID: ${profile.clientId} • ${profile.fullAddress} • Profil to‘liqligi: ${profile.completionPercent}',
+                        'ID: ${_neutralHomeMemberCode(profile.clientId, profile.roleType)} • ${profile.fullAddress} • Profil to‘liqligi: ${profile.completionPercent}',
                     docs: docs,
                     entries: history,
                   ),
@@ -961,6 +961,7 @@ class _BoshSahifaPageState extends State<BoshSahifaPage> {
                     docs: docs,
                     entries: history,
                   ),
+                  onEditTap: widget.onOpenProfil,
                 );
               },
             );
@@ -1150,37 +1151,39 @@ class _MiniProfileCard extends StatelessWidget {
     required this.profile,
     required this.onProfileTap,
     required this.onReadinessTap,
+    this.onEditTap,
   });
 
   final UserProfileData profile;
   final VoidCallback onProfileTap;
   final VoidCallback onReadinessTap;
+  final VoidCallback? onEditTap;
 
   static const Color _primaryNavy = Color(0xFF102B50);
+  static const Color _primaryBlue = Color(0xFF147DD1);
   static const Color _mutedLabel = Color(0xFF5A6B82);
-  static const Color _completionGreen = Color(0xFF16A36A);
   static const Color _verifiedBlue = Color(0xFF1685E8);
 
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final ringSize = (screenWidth * 0.21).clamp(76.0, 88.0);
-    const strokeWidth = 5.2;
-    const whiteGap = 3.5;
+    final ringSize = (screenWidth * 0.19).clamp(68.0, 78.0);
+    const strokeWidth = 4.6;
+    const whiteGap = 3.2;
     final avatarSize = ringSize - (strokeWidth * 2) - (whiteGap * 2);
-    final initialsFontSize = (avatarSize * 0.36).clamp(20.0, 24.0);
+    final initialsFontSize = (avatarSize * 0.36).clamp(18.0, 22.0);
     final completion = profile.profileCompletion.clamp(0.0, 1.0);
     final displayName = profile.displayName.trim().isNotEmpty
         ? profile.displayName.trim()
         : profile.firstName;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
-          // 1. Circular Profile Avatar + Dynamic Royal-Blue Progress Ring
+          // 1. Centered Circular Avatar + Clean Blue Progress Ring
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onProfileTap,
@@ -1203,14 +1206,14 @@ class _MiniProfileCard extends StatelessWidget {
                     decoration: const BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: RadialGradient(
-                        center: Alignment(-0.32, -0.42),
-                        radius: 1.05,
+                        center: Alignment(-0.28, -0.38),
+                        radius: 1.02,
                         colors: <Color>[
                           Color(0xFF17477F),
                           Color(0xFF0C2A52),
                           Color(0xFF071B36),
                         ],
-                        stops: <double>[0.0, 0.56, 1.0],
+                        stops: <double>[0.0, 0.58, 1.0],
                       ),
                     ),
                     child: ClipOval(
@@ -1230,7 +1233,7 @@ class _MiniProfileCard extends StatelessWidget {
                                   color: Colors.white,
                                   fontSize: initialsFontSize,
                                   fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.8,
+                                  letterSpacing: 0.6,
                                   height: 1.0,
                                 ),
                               ),
@@ -1241,9 +1244,9 @@ class _MiniProfileCard extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 9),
+          const SizedBox(height: 7),
 
-          // 2. Dynamic Profile Completion Indicator ("Profil to‘liqligi 100%")
+          // 2. Dynamic Profile Completion Indicator ("Profil to‘ldirilgan 67%")
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onReadinessTap,
@@ -1254,10 +1257,10 @@ class _MiniProfileCard extends StatelessWidget {
               textBaseline: TextBaseline.alphabetic,
               children: <Widget>[
                 const Text(
-                  'Profil to‘liqligi',
+                  'Profil to‘ldirilgan',
                   style: TextStyle(
                     color: _mutedLabel,
-                    fontSize: 12.8,
+                    fontSize: 12.4,
                     fontWeight: FontWeight.w500,
                     letterSpacing: -0.1,
                   ),
@@ -1266,8 +1269,8 @@ class _MiniProfileCard extends StatelessWidget {
                 Text(
                   profile.completionPercent,
                   style: const TextStyle(
-                    color: _completionGreen,
-                    fontSize: 13.2,
+                    color: _primaryBlue,
+                    fontSize: 12.8,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.2,
                   ),
@@ -1277,7 +1280,7 @@ class _MiniProfileCard extends StatelessWidget {
           ),
           const SizedBox(height: 3),
 
-          // 3. Centered Full Name + Conditional Blue Verified Badge
+          // 3. Centered Full Name + Perfectly Aligned Blue Verified Badge
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onProfileTap,
@@ -1294,7 +1297,7 @@ class _MiniProfileCard extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: _primaryNavy,
-                      fontSize: 18.5,
+                      fontSize: 18,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.3,
                       height: 1.15,
@@ -1312,6 +1315,58 @@ class _MiniProfileCard extends StatelessWidget {
               ],
             ),
           ),
+
+          // 4. Subtle, Refined Profile-Editing Pill (navigates to existing Profil tab)
+          if (onEditTap != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Material(
+              color: const Color(0xFFF3F7FC),
+              borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                onTap: onEditTap,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: const Color(0xFFDCE8F7),
+                      width: 1.0,
+                    ),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        CupertinoIcons.person_crop_circle,
+                        size: 14.5,
+                        color: _primaryBlue,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'Profilni tahrirlash',
+                        style: TextStyle(
+                          color: _primaryNavy,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.1,
+                        ),
+                      ),
+                      SizedBox(width: 3),
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 12.5,
+                        color: _primaryBlue,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1350,16 +1405,6 @@ class _ProfileCompletionRingPainter extends CustomPainter {
     final sweepAngle = clamped >= 0.999
         ? (math.pi * 2) - 0.001
         : math.pi * 2 * clamped;
-
-    // Subtle, elegant royal-blue glow behind the progress arc
-    final glowPaint = Paint()
-      ..color = const Color(0xFF0866D9).withValues(alpha: 0.22)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth + 2.0
-      ..strokeCap = StrokeCap.round
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0)
-      ..isAntiAlias = true;
-    canvas.drawArc(rect, startAngle, sweepAngle, false, glowPaint);
 
     // Royal blue (#0866D9) -> lighter blue (#3295F5) progress ring with rounded ends
     final gradient = SweepGradient(
@@ -1652,36 +1697,23 @@ class _ResilientAssetImageState extends State<_ResilientAssetImage> {
   }
 }
 
-class _SwallowRibbonPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(size.width * 0.16, size.height * 0.88)
-      ..cubicTo(
-        size.width * 0.42,
-        size.height * 0.94,
-        size.width * 0.56,
-        size.height * 0.46,
-        size.width * 0.88,
-        size.height * 0.62,
-      );
 
-    final ribbonPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 7.0
-      ..strokeCap = StrokeCap.round
-      ..shader = LinearGradient(
-        colors: <Color>[
-          YanColors.lightBlue.withValues(alpha: 0.0),
-          YanColors.cyanAccent.withValues(alpha: 0.22),
-          YanColors.primaryBlue.withValues(alpha: 0.25),
-          YanColors.lightBlue.withValues(alpha: 0.0),
-        ],
-      ).createShader(Offset.zero & size);
-
-    canvas.drawPath(path, ribbonPaint);
+String _neutralHomeMemberCode(String rawId, UserRole role) {
+  final prefix = switch (role) {
+    UserRole.advokat => 'ADV',
+    UserRole.yordamchi => 'AST',
+    UserRole.oddiy || UserRole.mijoz => 'CLN',
+  };
+  var cleaned = rawId.trim().toUpperCase();
+  if (cleaned.startsWith('YAN-') ||
+      cleaned.startsWith('ADV-') ||
+      cleaned.startsWith('CLN-') ||
+      cleaned.startsWith('AST-')) {
+    cleaned = cleaned.substring(4);
   }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  final alnum = cleaned.replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  final suffix = alnum.length >= 8
+      ? alnum.substring(0, 8)
+      : alnum.padRight(8, '0');
+  return '$prefix-$suffix';
 }
