@@ -27,6 +27,7 @@ import 'services/contract_link_service.dart';
 import 'services/crm_repository.dart';
 import 'screens/e2ee_pin_sheet.dart';
 import 'services/e2ee_service.dart';
+import 'services/app_updater_service.dart';
 import 'services/push_notification_service.dart';
 import 'screens/profil_page.dart';
 import 'screens/services/alimony_claim_page.dart';
@@ -3635,6 +3636,12 @@ class _MainDashboardState extends State<MainDashboard>
       const Duration(seconds: 45),
       (_) => _YanE2eeCryptoEngine.updateMyProfileE2eeEnvelope(isOnline: true),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 1200), () {
+        if (!mounted) return;
+        AppUpdaterService.instance.checkForUpdate(context);
+      });
+    });
   }
 
   Future<void> _handleDisplacedByAnotherDevice() async {
@@ -10304,6 +10311,131 @@ class _YanE2eeCryptoEngine {
   }
 }
 
+class _ChatReactionOption {
+  final String key;
+  final IconData icon;
+  final String label;
+  final Color chipBg;
+  final Color chipBorder;
+  final Color iconColor;
+  final Color textColor;
+
+  const _ChatReactionOption({
+    required this.key,
+    required this.icon,
+    required this.label,
+    required this.chipBg,
+    required this.chipBorder,
+    required this.iconColor,
+    required this.textColor,
+  });
+
+  static const List<_ChatReactionOption> presets = <_ChatReactionOption>[
+    _ChatReactionOption(
+      key: 'ok',
+      icon: Icons.thumb_up_alt_outlined,
+      label: 'OK',
+      chipBg: Color(0xFFEEF5FD),
+      chipBorder: Color(0xFFD2E4F8),
+      iconColor: Color(0xFF3A5F8A),
+      textColor: Color(0xFF102B50),
+    ),
+    _ChatReactionOption(
+      key: 'understood',
+      icon: Icons.done_all_rounded,
+      label: 'Tushunarli',
+      chipBg: Color(0xFFEEF5FD),
+      chipBorder: Color(0xFFD2E4F8),
+      iconColor: Color(0xFF147DD1),
+      textColor: Color(0xFF102B50),
+    ),
+    _ChatReactionOption(
+      key: 'will_do',
+      icon: Icons.schedule_rounded,
+      label: 'Bajaramiz',
+      chipBg: Color(0xFFEEF5FD),
+      chipBorder: Color(0xFFD2E4F8),
+      iconColor: Color(0xFF4A6585),
+      textColor: Color(0xFF102B50),
+    ),
+    _ChatReactionOption(
+      key: 'confirmed',
+      icon: Icons.check_circle_outline_rounded,
+      label: 'Qabul qilindi',
+      chipBg: Color(0xFFEAF7F0),
+      chipBorder: Color(0xFFC5E8D5),
+      iconColor: Color(0xFF16834B),
+      textColor: Color(0xFF0F4C2E),
+    ),
+    _ChatReactionOption(
+      key: 'thanks',
+      icon: Icons.handshake_outlined,
+      label: 'Rahmat',
+      chipBg: Color(0xFFF3F7FC),
+      chipBorder: Color(0xFFD8E5F5),
+      iconColor: Color(0xFF147DD1),
+      textColor: Color(0xFF102B50),
+    ),
+  ];
+
+  static const _ChatReactionOption rejectedOption = _ChatReactionOption(
+    key: 'rejected',
+    icon: Icons.cancel_outlined,
+    label: 'Rad etildi',
+    chipBg: Color(0xFFFDF0F0),
+    chipBorder: Color(0xFFF3C6C6),
+    iconColor: Color(0xFFC62828),
+    textColor: Color(0xFF7F1D1D),
+  );
+
+  static _ChatReactionOption fromKey(String key) {
+    if (key == 'rejected') return rejectedOption;
+    for (final opt in presets) {
+      if (opt.key == key) return opt;
+    }
+    return presets.first;
+  }
+}
+
+class _ChatMessageReaction {
+  final String messageId;
+  final String userId;
+  final String userName;
+  final String reactionKey;
+  final DateTime updatedAt;
+
+  const _ChatMessageReaction({
+    required this.messageId,
+    required this.userId,
+    required this.userName,
+    required this.reactionKey,
+    required this.updatedAt,
+  });
+
+  String get initials {
+    final parts = userName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .take(2)
+        .toList();
+    if (parts.isEmpty) return '';
+    return parts.map((w) => w[0].toUpperCase()).join();
+  }
+
+  factory _ChatMessageReaction.fromMap(Map<String, dynamic> map) {
+    return _ChatMessageReaction(
+      messageId: map['message_id']?.toString() ?? '',
+      userId: map['user_id']?.toString() ?? '',
+      userName: map['user_name']?.toString() ?? '',
+      reactionKey: map['reaction_key']?.toString() ?? 'ok',
+      updatedAt:
+          DateTime.tryParse(map['updated_at']?.toString() ?? '')?.toLocal() ??
+          DateTime.now(),
+    );
+  }
+}
+
 class _ChatMessageItem {
   final String id;
   final String senderId;
@@ -10900,6 +11032,8 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
   final ScrollController _scrollController = ScrollController();
   final ImagePicker _filePicker = ImagePicker();
   final List<_ChatMessageItem> _messages = <_ChatMessageItem>[];
+  final Map<String, List<_ChatMessageReaction>> _messageReactions =
+      <String, List<_ChatMessageReaction>>{};
 
   RealtimeChannel? _roomChannel;
   Timer? _offlinePollAndHeartbeatTimer;
@@ -10935,6 +11069,7 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
 
     _initRealtimeZeroLagChannel();
     _bootstrapE2eeV2AndLoadHistory();
+    _loadRoomReactions();
     _YanE2eeCryptoEngine.syncArizaOrdersLedger();
 
     _uiCountdownTicker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -11269,6 +11404,35 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
               );
             },
           )
+          .onBroadcast(
+            event: 'e2ee_reaction',
+            callback: (payload) {
+              if (!mounted) return;
+              final msgId = payload['message_id']?.toString() ?? '';
+              final uid = payload['user_id']?.toString() ?? '';
+              final uName = payload['user_name']?.toString() ?? '';
+              final action = payload['action']?.toString() ?? 'set';
+              final rKey = payload['reaction_key']?.toString() ?? 'ok';
+              if (msgId.isEmpty || uid.isEmpty) return;
+              _applyReactionLocally(
+                messageId: msgId,
+                userId: uid,
+                userName: uName,
+                reactionKey: action == 'remove' ? null : rKey,
+              );
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'chat_message_reactions',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'room_key',
+              value: _roomKey,
+            ),
+            callback: (_) => _loadRoomReactions(),
+          )
           .subscribe((status, error) {
             if (status == RealtimeSubscribeStatus.subscribed) {
               _broadcastMyPresence(
@@ -11369,6 +11533,8 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
       final newlySeenIncomingIds = <String>[];
       final now = DateTime.now();
       final normPeer = _YanE2eeCryptoEngine.normalizeParticipantId(_peerUserId);
+
+      _loadRoomReactions();
 
       // 1. Primary source: participant-only RLS `public.chat_messages` table
       try {
@@ -15782,6 +15948,679 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
     );
   }
 
+  void _applyReactionLocally({
+    required String messageId,
+    required String userId,
+    required String userName,
+    required String? reactionKey,
+  }) {
+    final normUid = _YanE2eeCryptoEngine.normalizeParticipantId(userId);
+    final current = List<_ChatMessageReaction>.from(
+      _messageReactions[messageId] ?? const <_ChatMessageReaction>[],
+    );
+    current.removeWhere(
+      (r) => _YanE2eeCryptoEngine.normalizeParticipantId(r.userId) == normUid,
+    );
+    if (reactionKey != null && reactionKey.isNotEmpty) {
+      current.add(
+        _ChatMessageReaction(
+          messageId: messageId,
+          userId: userId,
+          userName: userName,
+          reactionKey: reactionKey,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      if (current.isEmpty) {
+        _messageReactions.remove(messageId);
+      } else {
+        _messageReactions[messageId] = current;
+      }
+    });
+  }
+
+  Future<void> _loadRoomReactions() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('chat_message_reactions')
+          .select('message_id, user_id, user_name, reaction_key, updated_at')
+          .eq('room_key', _roomKey);
+      final grouped = <String, List<_ChatMessageReaction>>{};
+      for (final raw in (rows as List<dynamic>)) {
+        if (raw is! Map) continue;
+        final item = _ChatMessageReaction.fromMap(
+          Map<String, dynamic>.from(raw),
+        );
+        if (item.messageId.isEmpty || item.userId.isEmpty) continue;
+        grouped.putIfAbsent(item.messageId, () => <_ChatMessageReaction>[]).add(
+          item,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _messageReactions
+          ..clear()
+          ..addAll(grouped);
+      });
+    } catch (_) {
+      // Table may not be migrated yet; realtime broadcast still works smoothly.
+    }
+  }
+
+  String? _myReactionKeyFor(String messageId) {
+    final list = _messageReactions[messageId];
+    if (list == null || list.isEmpty) return null;
+    final normMe = _YanE2eeCryptoEngine.normalizeParticipantId(_myUserId);
+    for (final r in list) {
+      if (_YanE2eeCryptoEngine.normalizeParticipantId(r.userId) == normMe) {
+        return r.reactionKey;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _toggleMessageReaction(
+    _ChatMessageItem msg,
+    String reactionKey,
+  ) async {
+    HapticFeedback.selectionClick();
+    final existingKey = _myReactionKeyFor(msg.id);
+    final isRemoving = existingKey == reactionKey;
+    final nextKey = isRemoving ? null : reactionKey;
+    final myName = widget.profile.displayName.trim().isNotEmpty
+        ? widget.profile.displayName.trim()
+        : 'Siz';
+
+    // 1. Instant optimistic UI update
+    _applyReactionLocally(
+      messageId: msg.id,
+      userId: _myUserId,
+      userName: myName,
+      reactionKey: nextKey,
+    );
+
+    // 2. Zero-lag realtime broadcast to peer
+    try {
+      await _roomChannel?.sendBroadcastMessage(
+        event: 'e2ee_reaction',
+        payload: <String, dynamic>{
+          'message_id': msg.id,
+          'room_key': _roomKey,
+          'user_id': _myUserId,
+          'user_name': myName,
+          'action': isRemoving ? 'remove' : 'set',
+          'reaction_key': reactionKey,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+      );
+    } catch (_) {}
+
+    // 3. Durable persistence in Supabase
+    try {
+      if (isRemoving) {
+        await Supabase.instance.client
+            .from('chat_message_reactions')
+            .delete()
+            .eq('message_id', msg.id)
+            .eq('user_id', _myUserId);
+      } else {
+        await Supabase.instance.client.from('chat_message_reactions').upsert(
+          <String, dynamic>{
+            'message_id': msg.id,
+            'room_key': _roomKey,
+            'user_id': _myUserId,
+            'user_name': myName,
+            'reaction_key': reactionKey,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          onConflict: 'message_id,user_id',
+        );
+      }
+    } catch (_) {}
+  }
+
+  Widget _buildReactorAvatar(
+    _ChatMessageReaction reaction, {
+    double size = 22,
+    Color ringColor = Colors.white,
+  }) {
+    final normReactor = _YanE2eeCryptoEngine.normalizeParticipantId(
+      reaction.userId,
+    );
+    final normMe = _YanE2eeCryptoEngine.normalizeParticipantId(_myUserId);
+    final normPeer = _YanE2eeCryptoEngine.normalizeParticipantId(_peerUserId);
+
+    Widget? photoWidget;
+
+    // 1. If reacting user is current user -> use current user's real avatarFile
+    if (normReactor == normMe && widget.profile.avatarFile != null) {
+      photoWidget = Image.file(
+        widget.profile.avatarFile!,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    }
+
+    // 2. If reacting user is the chat peer -> use peer's real avatarBase64
+    if (photoWidget == null &&
+        normReactor == normPeer &&
+        widget.lawyer.avatarBase64.isNotEmpty) {
+      try {
+        final bytes = base64Decode(widget.lawyer.avatarBase64);
+        photoWidget = Image.memory(
+          bytes,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+        );
+      } catch (_) {}
+    }
+
+    // 3. Fallback: lookup real avatarBase64 in registered directory strictly by reaction.userId
+    if (photoWidget == null) {
+      for (final adv in YanRoleDataCatalog.registeredLawyers.value) {
+        if (_YanE2eeCryptoEngine.normalizeParticipantId(adv.id) ==
+                normReactor &&
+            adv.avatarBase64.isNotEmpty) {
+          try {
+            final bytes = base64Decode(adv.avatarBase64);
+            photoWidget = Image.memory(
+              bytes,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+            );
+          } catch (_) {}
+          break;
+        }
+      }
+    }
+
+    final fallbackInitials = reaction.initials.isNotEmpty
+        ? reaction.initials
+        : (normReactor == normMe ? widget.profile.initials : 'U');
+
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0xFFDCEBFB),
+        border: Border.all(color: ringColor, width: 1.4),
+      ),
+      child: ClipOval(
+        child: photoWidget ??
+            Center(
+              child: Text(
+                fallbackInitials,
+                style: TextStyle(
+                  fontSize: size * 0.42,
+                  fontWeight: FontWeight.w700,
+                  color: YanColors.primaryNavy,
+                  height: 1.0,
+                ),
+              ),
+            ),
+      ),
+    );
+  }
+
+  Widget _buildOverlappingReactorAvatars(
+    List<_ChatMessageReaction> reactors, {
+    double avatarSize = 22,
+  }) {
+    final visible = reactors.take(3).toList();
+    if (visible.length == 1) {
+      return _buildReactorAvatar(visible.first, size: avatarSize);
+    }
+    const double overlapStep = 14;
+    final totalWidth = avatarSize + (visible.length - 1) * overlapStep;
+    return SizedBox(
+      width: totalWidth,
+      height: avatarSize,
+      child: Stack(
+        children: List<Widget>.generate(visible.length, (i) {
+          return Positioned(
+            left: i * overlapStep,
+            child: _buildReactorAvatar(visible[i], size: avatarSize),
+          );
+        }),
+      ),
+    );
+  }
+
+  void _showReactionUsersSheet(
+    _ChatMessageItem msg,
+    _ChatReactionOption opt,
+    List<_ChatMessageReaction> reactors,
+  ) {
+    final normMe = _YanE2eeCryptoEngine.normalizeParticipantId(_myUserId);
+    final reactedByMe = reactors.any(
+      (r) => _YanE2eeCryptoEngine.normalizeParticipantId(r.userId) == normMe,
+    );
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: const Color(0xFFDCE8F7)),
+              boxShadow: const <BoxShadow>[
+                BoxShadow(
+                  color: Color(0x16102B50),
+                  blurRadius: 20,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDCE8F7),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: <Widget>[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: opt.chipBg,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: opt.chipBorder),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(opt.icon, size: 15, color: opt.iconColor),
+                          const SizedBox(width: 6),
+                          Text(
+                            opt.label,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: opt.textColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${reactors.length} kishi',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF6B7B93),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ...reactors.map((r) {
+                  final isMe =
+                      _YanE2eeCryptoEngine.normalizeParticipantId(r.userId) ==
+                      normMe;
+                  final displayName = r.userName.trim().isNotEmpty
+                      ? r.userName.trim()
+                      : (isMe ? widget.profile.displayName : widget.lawyer.fullName);
+                  final hh = r.updatedAt.hour.toString().padLeft(2, '0');
+                  final mm = r.updatedAt.minute.toString().padLeft(2, '0');
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: <Widget>[
+                        _buildReactorAvatar(
+                          r,
+                          size: 34,
+                          ringColor: const Color(0xFFDCE8F7),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                isMe ? '$displayName (Siz)' : displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: YanColors.primaryNavy,
+                                ),
+                              ),
+                              Text(
+                                '$hh:$mm',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: Color(0xFF7A8DA6),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(opt.icon, size: 17, color: opt.iconColor),
+                      ],
+                    ),
+                  );
+                }),
+                const SizedBox(height: 10),
+                const Divider(height: 1, color: Color(0xFFE6EFFA)),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _toggleMessageReaction(msg, opt.key);
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: reactedByMe
+                          ? const Color(0xFFC62828)
+                          : YanColors.primaryBlue,
+                      side: BorderSide(
+                        color: reactedByMe
+                            ? const Color(0xFFF3C6C6)
+                            : const Color(0xFFCFE2F8),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                    icon: Icon(
+                      reactedByMe
+                          ? Icons.remove_circle_outline_rounded
+                          : opt.icon,
+                      size: 16,
+                    ),
+                    label: Text(
+                      reactedByMe
+                          ? 'Munosabatni olib tashlash'
+                          : 'Men ham "${opt.label}" bildirish',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showReactionPickerSheet(_ChatMessageItem msg) {
+    HapticFeedback.mediumImpact();
+    final activeKey = _myReactionKeyFor(msg.id);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: const Color(0xFFDCE8F7)),
+              boxShadow: const <BoxShadow>[
+                BoxShadow(
+                  color: Color(0x16102B50),
+                  blurRadius: 20,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDCE8F7),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.add_reaction_outlined,
+                      size: 18,
+                      color: YanColors.primaryBlue,
+                    ),
+                    SizedBox(width: 7),
+                    Text(
+                      'Xabarga munosabat bildirish',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: YanColors.primaryNavy,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _ChatReactionOption.presets.map((opt) {
+                    final selected = activeKey == opt.key;
+                    return Material(
+                      color: selected ? YanColors.primaryBlue : opt.chipBg,
+                      borderRadius: BorderRadius.circular(18),
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.of(ctx).pop();
+                          _toggleMessageReaction(msg, opt.key);
+                        },
+                        borderRadius: BorderRadius.circular(18),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8.5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: selected
+                                  ? YanColors.primaryBlue
+                                  : opt.chipBorder,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(
+                                opt.icon,
+                                size: 15.5,
+                                color: selected ? Colors.white : opt.iconColor,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                opt.label,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: selected
+                                      ? Colors.white
+                                      : opt.textColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 14),
+                const Divider(height: 1, color: Color(0xFFE6EFFA)),
+                const SizedBox(height: 8),
+                Row(
+                  children: <Widget>[
+                    if (msg.text.trim().isNotEmpty)
+                      Expanded(
+                        child: TextButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: msg.text));
+                            Navigator.of(ctx).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Xabar matni nusxalandi'),
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.copy_rounded,
+                            size: 16,
+                            color: YanColors.primaryNavy,
+                          ),
+                          label: const Text(
+                            'Nusxa olish',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: YanColors.primaryNavy,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _showMessageDetailsSheet(msg);
+                        },
+                        icon: const Icon(
+                          Icons.info_outline_rounded,
+                          size: 16,
+                          color: YanColors.primaryBlue,
+                        ),
+                        label: const Text(
+                          'Tafsilotlar',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: YanColors.primaryBlue,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMessageReactionsRow(_ChatMessageItem msg, bool isDarkBubble) {
+    final list = _messageReactions[msg.id];
+    if (list == null || list.isEmpty) return const SizedBox.shrink();
+
+    final grouped = <String, List<_ChatMessageReaction>>{};
+    for (final r in list) {
+      grouped.putIfAbsent(r.reactionKey, () => <_ChatMessageReaction>[]).add(r);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: grouped.entries.map((entry) {
+          final opt = _ChatReactionOption.fromKey(entry.key);
+          final reactors = entry.value;
+          final countSuffix = reactors.length > 1 ? ' ${reactors.length}' : '';
+
+          return Material(
+            color: opt.chipBg,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              onTap: () => _showReactionUsersSheet(msg, opt, reactors),
+              onLongPress: () => _toggleMessageReaction(msg, opt.key),
+              borderRadius: BorderRadius.circular(18),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(3.5, 3, 10, 3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: isDarkBubble
+                        ? Colors.white.withValues(alpha: 0.35)
+                        : opt.chipBorder,
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _buildOverlappingReactorAvatars(reactors, avatarSize: 22),
+                    const SizedBox(width: 6),
+                    Icon(
+                      opt.icon,
+                      size: 14.5,
+                      color: opt.iconColor,
+                    ),
+                    const SizedBox(width: 4.5),
+                    Text(
+                      '${opt.label}$countSuffix',
+                      style: TextStyle(
+                        fontSize: 11.8,
+                        fontWeight: FontWeight.w700,
+                        color: opt.textColor,
+                        letterSpacing: -0.1,
+                        height: 1.15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   void _showMessageDetailsSheet(_ChatMessageItem msg) {
     final mine = msg.isMine(_myUserId);
     showModalBottomSheet<void>(
@@ -15826,7 +16665,63 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: _ChatReactionOption.presets.map((opt) {
+                    final selected = _myReactionKeyFor(msg.id) == opt.key;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 7),
+                      child: GestureDetector(
+                        onTap: () {
+                          Navigator.of(ctx).pop();
+                          _toggleMessageReaction(msg, opt.key);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? YanColors.primaryBlue
+                                : opt.chipBg,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: selected
+                                  ? YanColors.primaryBlue
+                                  : opt.chipBorder,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(
+                                opt.icon,
+                                size: 14.5,
+                                color: selected ? Colors.white : opt.iconColor,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                opt.label,
+                                style: TextStyle(
+                                  fontSize: 11.8,
+                                  fontWeight: FontWeight.w700,
+                                  color: selected
+                                      ? Colors.white
+                                      : opt.textColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 12),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
@@ -16945,6 +17840,8 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                 alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
                 child: GestureDetector(
                   onTap: () => _showMessageDetailsSheet(m),
+                  onDoubleTap: () => _toggleMessageReaction(m, 'ok'),
+                  onLongPress: () => _showReactionPickerSheet(m),
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 11),
                     padding: const EdgeInsets.symmetric(
@@ -17260,6 +18157,10 @@ class _AdvocateClientChatPageState extends State<AdvocateClientChatPage>
                               ),
                             ),
                           ],
+                        ),
+                        _buildMessageReactionsRow(
+                          m,
+                          mine || isArizaPkg || isReadyAriza,
                         ),
                       ],
                     ),

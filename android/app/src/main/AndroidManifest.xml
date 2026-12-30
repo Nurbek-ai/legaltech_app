@@ -28,10 +28,12 @@
          and Storage Access Framework (file_picker). -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
-    <!-- Explicitly strip Play-restricted permissions even if a plugin tries to merge them -->
+    <!-- In-app APK updater (for direct/sideloaded APK distribution) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Explicitly strip Play-restricted media permissions even if a plugin tries to merge them -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
 
     <!-- Hardware Features (required="false" so tablets/emulators without full hardware still install) -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
